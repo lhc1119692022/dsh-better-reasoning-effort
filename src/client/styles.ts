@@ -224,6 +224,7 @@ export const STYLES = `
      upstream's own menu has none — pull the replica flush to the box so the
      row hover spans full width and the bottom row sits at the radius. */
   overflow: hidden;
+  container-type: inline-size;
   margin: -4px;
 }
 /* The official menu is content-sized; while the replicated popover body is
@@ -248,7 +249,7 @@ export const STYLES = `
   box-sizing: border-box;
 }
 .bre-effort-slider {
-  --bre-progress: 50%;
+  --bre-progress: 0%;
   position: relative;
   width: 100%;
   height: 30px;
@@ -335,7 +336,7 @@ export const STYLES = `
   position: absolute;
   z-index: 4;
   top: 50%;
-  left: clamp(14px, var(--bre-progress), calc(100% - 14px));
+  left: var(--bre-thumb-position, 14px);
   width: 28px;
   height: 28px;
   border: 1px solid rgba(255,255,255,.94);
@@ -349,6 +350,21 @@ export const STYLES = `
   transition: left 190ms cubic-bezier(.22,1,.36,1), transform 160ms ease, box-shadow 180ms ease;
   pointer-events: none;
 }
+/* The provider stop is an option, not the lowest measured effort. Its neutral
+   pocket ends halfway to the first real stop; it never paints a level marker. */
+.bre-effort-slider::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 0;
+  width: var(--bre-provider-boundary);
+  box-sizing: border-box;
+  border-radius: 999px 0 0 999px;
+  background: var(--dsw-alias-fill-tertiary, rgba(128,128,128,.1));
+  border-right: 1px dashed var(--dsw-alias-label-secondary, #777);
+  pointer-events: none;
+}
+.bre-effort-slider[data-unspecified] .bre-effort-fx { visibility: hidden; }
 .bre-effort-input {
   position: absolute;
   z-index: 5;
@@ -520,6 +536,12 @@ body:not([data-ds-dark-theme]) .bre-effort.is-dragging .bre-effort-knob {
 .bre-model-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .bre-model-row-effort { color: var(--dsw-static-deepseek-500, #4d70ff); font-size: 12px; }
 .bre-row-chevron { font-size: 20px; line-height: 1; opacity: .42; }
+@container (max-width: 280px) {
+  .bre-model-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 6px; }
+  .bre-model-row-name, .bre-model-row-effort { grid-column: 1; }
+  .bre-model-row-effort { grid-row: 2; overflow-wrap: anywhere; }
+  .bre-row-chevron { grid-column: 2; grid-row: 1 / 3; }
+}
 @media (prefers-reduced-motion: reduce) {
   .bre-effort-slider[data-top] .bre-effort-track { animation: none; }
   .bre-effort-knob,

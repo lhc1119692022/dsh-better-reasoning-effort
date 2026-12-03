@@ -93,15 +93,16 @@ beforeEach(() => {
 
 describe('effectiveEffortIndex', () => {
   const levels = [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }]
-  it('prefers the session effort, then the adapter default, then the middle', () => {
-    expect(effectiveEffortIndex(levels, { current: { provider: 'a', model: 'm', reasoningEffort: 'high' }, routable: true, groups: [], failures: [], status: 'ready', pending: null, error: null })).toBe(3)
-    expect(effectiveEffortIndex(levels, { current: { provider: 'a', model: 'm' }, routable: true, groups: [{ id: 'a', name: 'A', models: [{ id: 'm', name: 'M', reasoning: { defaultEffort: 'low', efforts: levels } }] }], failures: [], status: 'ready', pending: null, error: null })).toBe(1)
-    expect(effectiveEffortIndex(levels, { current: { provider: 'a', model: 'm' }, routable: true, groups: [{ id: 'a', name: 'A', models: [{ id: 'm', name: 'M' }] }], failures: [], status: 'ready', pending: null, error: null })).toBe(2)
+  it('uses only the explicit session effort; neither a directory default nor the middle is a selection', () => {
+    const state = fixture({ current: { provider: 'aliyun', model: 'qwen-max' } }).directory.store.getSnapshot()
+    expect(effectiveEffortIndex(levels, state)).toBe(0) // fixture advertises medium as default
+    expect(effectiveEffortIndex(levels, { ...state, groups: [] })).toBe(0)
+    expect(effectiveEffortIndex(levels, { ...state, current: { provider: 'aliyun', model: 'qwen-max', reasoningEffort: 'high' } })).toBe(4)
   })
-  it('hides the slider for models with fewer than two levels', async () => {
-    const one = fixture({ current: { provider: 'aliyun', model: 'qwen-max' }, groups: [{ id: 'aliyun', name: 'Aliyun', models: [{ id: 'qwen-max', name: 'Qwen Max', reasoning: { efforts: [{ id: 'off', name: 'Off' }] } }] }] })
-    expect(sliderLevels(one.directory.store.getSnapshot())).toHaveLength(0)
-    const { root, container } = await mount(one.directory)
+  it('hides the slider when the model offers no real levels', async () => {
+    const none = fixture({ current: { provider: 'aliyun', model: 'qwen-max' }, groups: [{ id: 'aliyun', name: 'Aliyun', models: [{ id: 'qwen-max', name: 'Qwen Max' }] }] })
+    expect(sliderLevels(none.directory.store.getSnapshot())).toHaveLength(0)
+    const { root, container } = await mount(none.directory)
     expect(container.querySelector('.bre-slider-hint')).not.toBeNull()
     expect(container.querySelector('input[type="range"]')).toBeNull()
     // The model row still replicates upstream (with the default effort label).
@@ -122,7 +123,7 @@ describe('ComposerSlider commit', () => {
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
     // The rest position lands in the mount-sync effect (passive effects flush
     // asynchronously); wait for it before checking the rest state.
-    await vi.waitFor(() => expect(range.value).toBe('2'))
+    await vi.waitFor(() => expect(range.value).toBe('3'))
     // The stops are felt while dragging, never drawn: no locator dots.
     expect(container.querySelector('.bre-effort-markers')).toBeNull()
     expect(container.querySelectorAll('.bre-effort-marker')).toHaveLength(0)
@@ -137,17 +138,95 @@ describe('ComposerSlider commit', () => {
     root.unmount()
   })
 
+  it.each([
+    { ids: ['off', 'low', 'high'], firstName: 'Off' },
+    { ids: ['low', 'high'], firstName: 'Low' },
+    { ids: ['high'], firstName: 'High' }, // unspecified + a single advertised level still form two stops
+  ])('keeps unspecified separate from the first real stop ($firstName) and omits the field on reset', async ({ ids, firstName }) => {
+    const route = { provider: 'aliyun', model: 'qwen-max' }
+    const efforts = ids.map(id => ({ id, name: id[0]!.toUpperCase() + id.slice(1) }))
+    const { directory, selectSpy } = fixture({
+      current: route,
+      groups: [{ id: route.provider, name: 'Aliyun', models: [{ id: route.model, name: 'Qwen Max', reasoning: { efforts } }] }],
+    })
+    const { root, container } = await mount(directory)
+    try {
+      const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
+      const row = container.querySelector('.bre-model-row-effort')!
+      const expectStop = async (value: string, label: string) => vi.waitFor(() => {
+        expect(range.value).toBe(value)
+        expect(row.textContent).toBe(label)
+        expect(range.getAttribute('aria-valuetext')).toBe(label)
+        expect(range.disabled).toBe(false)
+      })
+      await expectStop('0', 'effortUnspecified')
+      expect(range.min).toBe('0')
+      expect(range.max).toBe(String(ids.length))
+      expect(selectSpy).not.toHaveBeenCalled() // displaying the new stop must never write a selection
+
+      pressKey(range, 'ArrowRight')
+      await expectStop('1', firstName)
+      expect(selectSpy.mock.lastCall?.[0]).toStrictEqual({ ...route, reasoningEffort: ids[0] })
+
+      pressKey(range, 'Home')
+      await expectStop('0', 'effortUnspecified')
+      // Strict equality distinguishes an omitted property from reasoningEffort: undefined.
+      expect(selectSpy.mock.lastCall?.[0]).toStrictEqual(route)
+      expect(directory.store.getSnapshot().current).toStrictEqual(route)
+    } finally {
+      root.unmount()
+    }
+  })
+
+  it('moves back to unspecified when the live session stops reporting a level', async () => {
+    const { directory, selectSpy, update } = fixture()
+    const { root, container } = await mount(directory)
+    try {
+      const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
+      await vi.waitFor(() => expect(range.value).toBe('3'))
+      update({ ...directory.store.getSnapshot(), current: { provider: 'aliyun', model: 'qwen-max' } })
+      await vi.waitFor(() => {
+        expect(range.value).toBe('0')
+        expect(container.querySelector('.bre-model-row-effort')?.textContent).toBe('effortUnspecified')
+      })
+      expect(selectSpy).not.toHaveBeenCalled()
+    } finally {
+      root.unmount()
+    }
+  })
+
+  it('previews the last real stop under the pointer and restores unspecified on cancellation', async () => {
+    const { directory, selectSpy } = fixture({ current: { provider: 'aliyun', model: 'qwen-max' } })
+    const { root, container } = await mount(directory)
+    try {
+      const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
+      const row = container.querySelector('.bre-model-row-effort')!
+      vi.spyOn(range, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 0, 100, 10))
+      const pointer = (type: string, clientX: number) => Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 })
+      await vi.waitFor(() => expect(row.textContent).toBe('effortUnspecified'))
+      range.dispatchEvent(pointer('pointerdown', 110))
+      await vi.waitFor(() => {
+        expect(range.value).toBe('5')
+        expect(row.textContent).toBe('Max')
+      })
+      window.dispatchEvent(pointer('pointercancel', 110))
+      await vi.waitFor(() => {
+        expect(range.value).toBe('0')
+        expect(row.textContent).toBe('effortUnspecified')
+      })
+      expect(selectSpy).not.toHaveBeenCalled()
+    } finally {
+      root.unmount()
+    }
+  })
+
   it('commits a selection through directory.select via the keyboard contract', async () => {
     const { directory, selectSpy } = fixture()
     const { root, container } = await mount(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    // The mount-sync effect moves the thumb from its initial 0 onto the
-    // session's medium only on a passive effect flush. Pressing before that
-    // lands makes the arrow step FROM 0 (off) and commit 'low' instead of
-    // 'high' — a race that lost on the faster Node 24 CI. Wait for the rest
-    // position first, exactly like the visual-skeleton case above.
-    await vi.waitFor(() => expect(range.value).toBe('2'))
-    // Arrow keys move one step per press: 2 (medium) → 3 (high) → 4 (max).
+    // Let the mount-sync effect settle onto the session's explicit medium.
+    await vi.waitFor(() => expect(range.value).toBe('3'))
+    // Arrow keys move one step per press: 3 (medium) → 4 (high) → 5 (max).
     pressKey(range, 'ArrowRight')
     await vi.waitFor(() => expect(selectSpy).toHaveBeenCalledWith({ provider: 'aliyun', model: 'qwen-max', reasoningEffort: 'high' }))
     pressKey(range, 'ArrowRight')
@@ -170,14 +249,17 @@ describe('ComposerSlider commit', () => {
     })
     const { root, container } = await mount(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    // Rest on the failure's announcement first (the optimistic snap moves the
-    // thumb before the rejection settles), then check the rollback position.
-    pressKey(range, 'ArrowRight')
+    // Clearing is a real selection; refusal must restore the explicit medium.
+    await vi.waitFor(() => expect(range.value).toBe('3'))
+    pressKey(range, 'Home')
+    expect(selectSpy.mock.lastCall?.[0]).toStrictEqual({ provider: 'aliyun', model: 'qwen-max' })
     // Both the announcement and the rollback position inside one waitFor —
     // the thumb moves optimistically before the rejection settles.
     await vi.waitFor(() => {
       expect(container.querySelector('.bre-effort-sr')?.textContent).toContain('refused')
-      expect(range.value).toBe('2')
+      expect(range.value).toBe('3')
+      expect(range.getAttribute('aria-valuetext')).toBe('Medium')
+      expect(container.querySelector('.bre-model-row-effort')?.textContent).toBe('Medium')
     })
     root.unmount()
   })
@@ -194,12 +276,15 @@ describe('ComposerSlider commit', () => {
     })
     const { root, container } = await mount(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    // The adapter default (medium) is the rest position before any pick.
-    await vi.waitFor(() => expect(range.value).toBe('2'))
+    // A refused explicit off pick must restore unspecified, not off or medium.
+    await vi.waitFor(() => expect(range.getAttribute('aria-valuetext')).toBe('effortUnspecified'))
     pressKey(range, 'ArrowRight')
+    expect(selectSpy.mock.lastCall?.[0]).toStrictEqual({ provider: 'aliyun', model: 'qwen-max', reasoningEffort: 'off' })
     await vi.waitFor(() => {
       expect(container.querySelector('.bre-effort-sr')?.textContent).toContain('no such effort')
-      expect(range.value).toBe('2')
+      expect(range.value).toBe('0')
+      expect(range.getAttribute('aria-valuetext')).toBe('effortUnspecified')
+      expect(container.querySelector('.bre-model-row-effort')?.textContent).toBe('effortUnspecified')
     })
     root.unmount()
   })
@@ -212,12 +297,15 @@ describe('ComposerSlider commit', () => {
     const { directory, selectSpy } = fixture()
     const { root, container, menu } = await mountIn(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    await vi.waitFor(() => expect(range.value).toBe('2'))
+    await vi.waitFor(() => expect(range.value).toBe('3'))
+    range.focus()
     pressKey(range, 'ArrowRight')
     // Synchronous: the handoff runs in the commit's sync section, before the
     // first await, so the disabled input never owns the focus.
     expect(document.activeElement).toBe(menu)
     expect(selectSpy).toHaveBeenCalled()
+    // Once enabled again it should accept the next key without a mouse click.
+    await vi.waitFor(() => expect(document.activeElement).toBe(range))
     root.unmount()
   })
 
@@ -230,7 +318,7 @@ describe('ComposerSlider commit', () => {
     const loadSpy = directory.load as ReturnType<typeof vi.fn>
     const { root, container } = await mount(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    await vi.waitFor(() => expect(range.value).toBe('2'))
+    await vi.waitFor(() => expect(range.value).toBe('3'))
     loadSpy.mockClear()
     pressKey(range, 'ArrowRight')
     await vi.waitFor(() => expect(selectSpy).toHaveBeenCalledWith({ provider: 'aliyun', model: 'qwen-max', reasoningEffort: 'high' }))
@@ -242,7 +330,7 @@ describe('ComposerSlider commit', () => {
     const { directory, selectSpy } = fixture()
     const { root, container } = await mount(directory)
     const range = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    await vi.waitFor(() => expect(range.value).toBe('2'))
+    await vi.waitFor(() => expect(range.value).toBe('3'))
     const rowEffort = container.querySelector('.bre-model-row-effort')!
     expect(rowEffort.textContent).toBe('Medium')
     // ArrowRight commits 'high' optimistically: the row label follows the

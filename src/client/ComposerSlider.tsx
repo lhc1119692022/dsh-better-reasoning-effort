@@ -19,25 +19,24 @@
  *
  * @module dsh-better-reasoning-effort/client/ComposerSlider
  */
-import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { selectRefusalMessage } from './effort-memory.js'
 import { FastButton } from './FastButton.js'
 import type {
   DirectoryCurrentLike,
-  DirectoryGroupLike,
   EffortLevelLike,
   ModelDirectoryLike,
   ModelDirectoryStateLike,
 } from './types.js'
 
-/** Whether the model exposes at least two effort levels (a slider is meaningful only then). */
+/** Advertised levels; one real level plus the provider-controlled stop is selectable. */
 export function sliderLevels(state: ModelDirectoryStateLike): readonly EffortLevelLike[] {
   if (state.current === null) return []
   const group = state.groups.find(candidate => candidate.id === state.current?.provider)
   const model = group?.models.find(candidate => candidate.id === state.current?.model)
   const efforts = model?.reasoning?.efforts
-  return efforts !== undefined && efforts.length >= 2 ? efforts : []
+  return efforts ?? []
 }
 
 /** The current model of a directory snapshot. */
@@ -46,22 +45,23 @@ export function currentModelOf(state: ModelDirectoryStateLike): DirectoryCurrent
 }
 
 /**
- * Level index the slider should rest at: the session's current effort when
- * the model still offers it, else the adapter default, else the middle level.
+ * Slider position (not an index into the advertised levels): 0 is the
+ * separate provider-controlled stop, positions 1..N are explicit choices.
+ * An adapter default describes policy; it is not a session selection.
  */
 export function effectiveEffortIndex(
   levels: readonly EffortLevelLike[],
   state: ModelDirectoryStateLike,
 ): number {
   const model = currentModelOf(state)
-  const current = levels.findIndex(level => level.id === model?.reasoningEffort)
-  if (current >= 0) return current
-  const group = state.groups.find(candidate => candidate.id === model?.provider)
-  const fallback = group?.models.find(candidate => candidate.id === model?.model)
-    ?.reasoning?.defaultEffort
-  const at = fallback === undefined ? -1 : levels.findIndex(level => level.id === fallback)
-  if (at >= 0) return at
-  return Math.floor((levels.length - 1) / 2)
+  return levels.findIndex(level => level.id === model?.reasoningEffort) + 1
+}
+
+// The visual thumb has a 28px diameter. Map both hit-testing and CSS stops
+// to its centre's actual travel, especially on narrow tracks with many stops.
+const THUMB_RADIUS = 14
+function trackPosition(fraction: number): string {
+  return `calc(${fraction * 100}% + ${THUMB_RADIUS * (1 - 2 * fraction)}px)`
 }
 
 /** Props of {@link ComposerSlider}. */
@@ -204,38 +204,44 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     () => directory.store.getSnapshot(),
   )
   const levels = sliderLevels(state)
-  const [effort, setEffort] = useState('')
-  const [preview, setPreview] = useState(0)
+  // Only a gesture or a pending commit has a draft. Otherwise render from
+  // the directory directly, including on mount, refusal, and external changes.
+  const [draft, setDraft] = useState<number | null>(null)
+  const preview = draft ?? effectiveEffortIndex(levels, state)
   const [committing, setCommitting] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const committedRef = useRef('')
   const committingRef = useRef(false)
+  const keyboardMenuRef = useRef<HTMLElement | null>(null)
   const previewRef = useRef(0)
-  const draggingRef = useRef(false)
   const pointerActiveRef = useRef(false)
   const activePointerIdRef = useRef<number | null>(null)
   const globalPointerMoveRef = useRef<((event: PointerEvent) => void) | null>(null)
   const globalPointerEndRef = useRef<((event: PointerEvent) => void) | null>(null)
   const globalPointerCancelRef = useRef<((event: PointerEvent) => void) | null>(null)
-  const radiationRef = useRef<RadiationState>({ progress: 0.5, dragging: false })
+  const radiationRef = useRef<RadiationState>({ progress: 0, dragging: false })
   const redrawRef = useRef<(() => void) | null>(null)
-  const available = state.current !== null && levels.length >= 2
+  const available = state.current !== null && levels.length > 0
   const busy = committing || state.status === 'selecting'
   const error = localError ?? state.error
 
+  // Re-enable keyboard navigation after the menu focus hand-off. A quick
+  // select can settle before React ever renders the disabled frame, so also
+  // restore immediately after settlement when the input is already enabled.
+  const restoreKeyboardFocus = (): void => {
+    const input = inputRef.current
+    const menu = keyboardMenuRef.current
+    if (input?.disabled || menu === null) return
+    keyboardMenuRef.current = null
+    if (input?.isConnected && document.activeElement === menu) input.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => { if (!busy) restoreKeyboardFocus() }, [busy])
+
   useEffect(() => {
-    if (!available || committingRef.current || draggingRef.current) return
-    const index = effectiveEffortIndex(levels, state)
-    const next = levels[index]?.id ?? ''
-    committedRef.current = next
-    previewRef.current = index
-    setEffort(next)
-    setPreview(index)
     setLocalError(null)
-  }, [available, levels, state])
+  }, [state.current?.provider, state.current?.model, state.current?.reasoningEffort])
 
   useEffect(() => {
     directory.load().catch(() => undefined)
@@ -243,7 +249,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
 
   useEffect(() => {
     previewRef.current = preview
-    radiationRef.current.progress = levels.length >= 2 ? preview / (levels.length - 1) : 0.5
+    radiationRef.current.progress = levels.length > 0 ? preview / levels.length : 0
     redrawRef.current?.()
   }, [preview, levels.length])
 
@@ -316,29 +322,19 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     }
   }, [])
 
-  const effortIndex = (levels: readonly EffortLevelLike[], id: string | undefined): number => {
-    return levels.findIndex((level) => level.id === id)
-  }
+  /** Snap to the provider-controlled stop (0) or one of the N real levels. */
+  const snapIndex = (value: number): number => Math.max(0, Math.min(levels.length, Math.round(value)))
 
-  /** Snap pointer/range coordinates to the advertised discrete effort stops. */
-  const snapIndex = (value: number, count: number): number =>
-    Math.max(0, Math.min(count - 1, Math.round(value)))
-
-  const rollback = useCallback((): void => {
-    const previous = committedRef.current
-    previewRef.current = Math.max(0, effortIndex(levels, previous))
+  const rollback = (): void => {
     pointerActiveRef.current = false
     activePointerIdRef.current = null
-    draggingRef.current = false
-    setEffort(previous)
-    setPreview(Math.max(0, effortIndex(levels, previous)))
+    setDraft(null)
     setDragging(false)
-  }, [levels])
+  }
 
-  const commit = useCallback(async (raw: number): Promise<void> => {
-    if (committingRef.current) return
+  const commit = async (raw: number, keyboard = false): Promise<void> => {
+    if (committingRef.current || !available) return
     committingRef.current = true
-    const previous = committedRef.current
 
     // Hand focus to the menu BEFORE the busy state disables the input: a
     // disabled focused input drops focus onto <body>, and the official shell
@@ -346,6 +342,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     // commit shipped with (issue #13). Same handoff as the pane switch.
     const menu = inputRef.current?.closest<HTMLElement>('[role="menu"]')
     if (menu !== null && menu !== undefined) {
+      if (keyboard) keyboardMenuRef.current = menu
       menu.tabIndex = -1
       menu.focus({ preventScroll: true })
     }
@@ -360,13 +357,10 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     // pick (the open menu visually collapsed on slow third-party catalogs),
     // and the official entry re-runs that load on every menu open anyway, so
     // the levels this slider rendered are already the fresh ones.
-    const index = snapIndex(raw, levels.length)
-    const next = levels[index]?.id
-    if (next === undefined) throw new Error(t('sliderNoLevels'))
-
+    const index = snapIndex(raw)
+    const next = levels[index - 1]?.id
     previewRef.current = index
-    setPreview(index)
-    setEffort(next)
+    setDraft(index)
 
     try {
       const current = state.current
@@ -374,57 +368,42 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
       const outcome = await directory.select({
         provider: current.provider,
         model: current.model,
-        reasoningEffort: next,
+        ...(next === undefined ? {} : { reasoningEffort: next }),
       })
       // Kernels through 0.1.6-alpha.1 reject by throwing; 0.1.6-alpha.2
       // resolves the refusal result instead. Normalizing it into a throw keeps
       // the optimistic rollback and the in-menu error line identical.
       const refusal = selectRefusalMessage(outcome)
       if (refusal !== undefined) throw new Error(refusal)
-
-      const snapshot = directory.store.getSnapshot()
-      const accepted = effortIndex(levels, snapshot.current?.reasoningEffort)
-      const settled = accepted >= 0 ? accepted : index
-      const settledId = levels[settled]?.id ?? next
-      committedRef.current = settledId
-      previewRef.current = settled
-      setEffort(settledId)
-      setPreview(settled)
     } catch (cause) {
-      const restore = Math.max(0, effortIndex(levels, previous))
-      committedRef.current = previous
-      previewRef.current = restore
-      setEffort(previous)
-      setPreview(restore)
       setLocalError(cause instanceof Error ? cause.message : String(cause))
     } finally {
+      // Reveal the durable selection, even if the host normalized the pick or
+      // refused a clear. Never treat missing effort as an accepted real level.
+      setDraft(null)
       committingRef.current = false
       setCommitting(false)
+      restoreKeyboardFocus()
     }
-  }, [directory, levels, state.current])
+  }
 
   const rawFromPointer = (input: HTMLInputElement, clientX: number): number => {
     const bounds = input.getBoundingClientRect()
-    if (bounds.width <= 0 || levels.length < 2) return previewRef.current
-    return Math.max(
-      0,
-      Math.min(levels.length - 1, (clientX - bounds.left) / bounds.width * (levels.length - 1)),
-    )
+    const travel = bounds.width - 2 * THUMB_RADIUS
+    if (travel <= 0 || levels.length === 0) return previewRef.current
+    return (clientX - bounds.left - THUMB_RADIUS) / travel * levels.length
   }
 
   const showPointerPreview = (raw: number): void => {
-    const index = snapIndex(raw, levels.length)
-    const next = levels[index]?.id ?? ''
-    if (previewRef.current === index && effort === next) return
+    const index = snapIndex(raw)
     previewRef.current = index
-    setPreview(index)
-    setEffort(next)
+    setDraft(index)
   }
 
   const beginDragging = (input: HTMLInputElement, pointerId: number, clientX: number): void => {
+    if (pointerActiveRef.current || committingRef.current) return
     pointerActiveRef.current = true
     activePointerIdRef.current = pointerId
-    draggingRef.current = true
     setDragging(true)
     showPointerPreview(rawFromPointer(input, clientX))
     try {
@@ -445,8 +424,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     const raw = clientX === undefined ? previewRef.current : rawFromPointer(input, clientX)
     pointerActiveRef.current = false
     activePointerIdRef.current = null
-    draggingRef.current = false
-    if (pointerId !== undefined && input.hasPointerCapture(pointerId)) {
+    if (pointerId !== undefined && input.hasPointerCapture?.(pointerId)) {
       input.releasePointerCapture(pointerId)
     }
     showPointerPreview(raw)
@@ -481,25 +459,24 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   }, [])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-    const count = levels.length
-    const clamp = (value: number, max: number): number => Math.max(0, Math.min(max, Math.round(value)))
-    const current = clamp(Number(event.currentTarget.value), count - 1)
+    const max = levels.length
+    const current = snapIndex(Number(event.currentTarget.value))
     let target: number | undefined
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown' || event.key === 'PageDown') {
       target = Math.max(0, current - 1)
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp') {
-      target = Math.min(count - 1, current + 1)
+      target = Math.min(max, current + 1)
     } else if (event.key === 'Home') {
       target = 0
     } else if (event.key === 'End') {
-      target = count - 1
+      target = max
     }
     if (target === undefined) return
     // The official menu roams focus with the same keys: keep them on the
     // slider while it owns the gesture.
     event.stopPropagation()
     event.preventDefault()
-    void commit(target)
+    void commit(target, true)
   }
 
   // The popover body is replicated from upstream: the slider (or the no-levels
@@ -515,7 +492,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   // preview so the row names the level the thumb is on while dragging — once
   // the commit settles the preview rests on the store's value again.
   const modelLabel = model?.name ?? (current === null ? t('triggerFallback') : current.model)
-  const effortLabel = levels[Math.max(0, Math.min(levels.length - 1, Math.round(preview)))]?.name ?? t('effortDefault')
+  const effortLabel = levels[preview - 1]?.name ?? t('effortUnspecified')
 
   if (!available) {
     return createElement('div', { className: 'bre-slider-body' },
@@ -540,13 +517,15 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     )
   }
 
-  const count = levels.length
-  const effortName = levels[effortIndex(levels, effort)]?.name ?? effort
-  const isTop = effortIndex(levels, effort) === count - 1
-  const progress = preview / (count - 1) * 100
-  const style = { '--bre-progress': String(progress) + '%' } as CSSProperties
+  const count = levels.length + 1
+  const isTop = preview === levels.length
+  const style = {
+    '--bre-progress': `${preview / levels.length * 100}%`,
+    '--bre-thumb-position': trackPosition(preview / levels.length),
+    '--bre-provider-boundary': trackPosition(0.5 / levels.length),
+  } as CSSProperties
   const title = error === null
-    ? t('sliderEffortTitle', { name: effortName })
+    ? t('sliderEffortTitle', { name: effortLabel })
     : t('sliderEffortTitleError', { error })
 
   return createElement(
@@ -567,7 +546,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
         { className: 'bre-effort' + (dragging ? ' is-dragging' : '') + (busy ? ' is-busy' : '') + (error === null ? '' : ' is-error'), title },
         createElement(
           'div',
-          { className: 'bre-effort-slider', 'data-top': isTop ? 'true' : undefined, style },
+          { className: 'bre-effort-slider', 'data-top': isTop ? 'true' : undefined, 'data-unspecified': preview === 0 ? 'true' : undefined, style },
           createElement('div', { className: 'bre-effort-track', 'aria-hidden': true }),
           createElement('div', { className: 'bre-effort-fx', 'aria-hidden': true },
             createElement('canvas', { ref: canvasRef, className: 'bre-effort-canvas' }),
@@ -583,10 +562,12 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
             value: preview,
             disabled: busy,
             'aria-label': t('sliderEffortAria'),
-            'aria-valuetext': effortName,
+            'aria-valuetext': effortLabel,
             onChange: (event: { currentTarget: HTMLInputElement }) => {
               const raw = Number(event.currentTarget.value)
-              showPointerPreview(raw)
+              // AT can change the native range without a pointer/key gesture.
+              if (pointerActiveRef.current) showPointerPreview(raw)
+              else void commit(raw)
             },
             onPointerDown: (event: { currentTarget: HTMLInputElement; pointerId: number; clientX: number; preventDefault: () => void }) => {
               event.preventDefault()
@@ -596,10 +577,10 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
             onPointerMove: (event: { currentTarget: HTMLInputElement; pointerId: number; clientX: number }) => moveDragging(event.currentTarget, event.pointerId, event.clientX),
             onPointerUp: (event: { currentTarget: HTMLInputElement; pointerId: number; clientX: number }) => stopDragging(event.currentTarget, event.pointerId, event.clientX),
             onPointerCancel: (event: { currentTarget: HTMLInputElement; pointerId: number }) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
                 event.currentTarget.releasePointerCapture(event.pointerId)
               }
-              rollback()
+              if (activePointerIdRef.current === event.pointerId) rollback()
             },
             onBlur: (event: { currentTarget: HTMLInputElement }) => {
               stopDragging(event.currentTarget)
