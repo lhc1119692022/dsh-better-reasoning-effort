@@ -1,5 +1,5 @@
 /**
- * Optional GPT Fast bridge: adds `service_tier: "priority"` to the outgoing
+ * Optional GPT Fast bridge: adds the selected `fast` or `ultrafast` service tier to the outgoing
  * Responses payload of sessions that turned Fast on.
  *
  * It wraps the LIVE pi-ai adapter's `streamWithSnapshot` (found from the
@@ -7,7 +7,7 @@
  * this package might resolve on its own), and only ever touches a request when
  * every gate holds: a main-loop request (no `purpose`), with a session id, on
  * a GPT model whose configured descriptor speaks `openai-responses`, for a
- * session whose Fast flag is on. Everything else passes through untouched, and
+ * session whose Fast mode is not off. Everything else passes through untouched, and
  * any failure inside the gate falls back to the original call.
  *
  * @module dsh-better-reasoning-effort/fast-mode/bridge
@@ -16,6 +16,9 @@
 const OWNER = Symbol.for('dsh-better-reasoning-effort.fast-bridge')
 /** The only wire protocol whose payload accepts `service_tier`. */
 export const FAST_API = 'openai-responses'
+
+export type FastMode = 'off' | 'fast' | 'ultrafast'
+type ActiveTier = Exclude<FastMode, 'off'>
 
 export interface FastRequest {
   provider: string
@@ -59,7 +62,7 @@ export function isGptModel(model: unknown): model is string {
   return /^gpt(?:-|$)/i.test(leaf)
 }
 
-/** Whether a configured model descriptor can carry the priority tier. */
+/** Whether a configured model descriptor can carry a Fast tier. */
 export function descriptorSupportsFast(model: unknown, descriptor: ModelDescriptor | undefined): boolean {
   return isGptModel(model) && descriptor?.api === FAST_API
 }
@@ -84,11 +87,11 @@ export function adapterPrototypeOf(adapter: unknown): object | undefined {
   return undefined
 }
 
-function withPriority(options: Record<string, unknown> = {}): Record<string, unknown> {
+function withTier(tier: ActiveTier, options: Record<string, unknown> = {}): Record<string, unknown> {
   const previous = options['onPayload']
   return {
     ...options,
-    serviceTier: 'priority',
+    serviceTier: tier,
     async onPayload(payload: unknown, model: unknown): Promise<unknown> {
       // Respect a callback that returned a new body; undefined keeps the original.
       const transformed = typeof previous === 'function'
@@ -96,7 +99,7 @@ function withPriority(options: Record<string, unknown> = {}): Record<string, unk
         : undefined
       const body = transformed ?? payload
       if (typeof body !== 'object' || body === null || Array.isArray(body)) return body
-      return { ...(body as Record<string, unknown>), service_tier: 'priority' }
+      return { ...(body as Record<string, unknown>), service_tier: tier }
     },
   }
 }
@@ -105,9 +108,9 @@ function withPriority(options: Record<string, unknown> = {}): Record<string, unk
  * Wrap one adapter prototype. A wrap left by an earlier load of this plugin
  * (HMR, disable/enable) is released first, so the process never stacks two.
  * @param proto - the prototype owning `streamWithSnapshot` ({@link adapterPrototypeOf}).
- * @param isEnabled - whether a session id has Fast on.
+ * @param modeOf - the Fast mode selected for the session.
  */
-export function installFastBridge(proto: object, isEnabled: (sessionId: string) => boolean): FastBridge {
+export function installFastBridge(proto: object, modeOf: (sessionId: string) => FastMode): FastBridge {
   const surface = proto as Record<PropertyKey, unknown>
   const previous = surface[OWNER] as FastBridge | undefined
   if (previous !== undefined) previous.dispose()
@@ -119,27 +122,27 @@ export function installFastBridge(proto: object, isEnabled: (sessionId: string) 
   const original = originalStream as AdapterSurface['streamWithSnapshot']
   let active = true
 
-  const shouldInject = (adapter: AdapterSurface, request: FastRequest, snapshot: PiSnapshot): boolean => {
-    if (!active || request.purpose !== undefined || request.sessionId === undefined) return false
-    if (!isGptModel(request.model)) return false
-    if (!isEnabled(String(request.sessionId))) return false
-    return descriptorSupportsFast(request.model, adapter.modelOf(snapshot, request.provider, request.model))
+  const tierFor = (adapter: AdapterSurface, request: FastRequest, snapshot: PiSnapshot): ActiveTier | undefined => {
+    if (!active || request.purpose !== undefined || request.sessionId === undefined || !isGptModel(request.model)) return
+    const mode = modeOf(String(request.sessionId))
+    if (mode !== 'fast' && mode !== 'ultrafast') return
+    return descriptorSupportsFast(request.model, adapter.modelOf(snapshot, request.provider, request.model)) ? mode : undefined
   }
 
   const wrapped = function (this: AdapterSurface, request: FastRequest, snapshot: PiSnapshot): AsyncIterable<unknown> {
-    let inject = false
+    let tier: ActiveTier | undefined
     try {
-      inject = shouldInject(this, request, snapshot)
+      tier = tierFor(this, request, snapshot)
     } catch {
       // Unknown route/model or a shape change: never block the original call.
-      inject = false
     }
-    if (!inject) return original.call(this, request, snapshot)
+    if (tier === undefined) return original.call(this, request, snapshot)
+    const selectedTier = tier
     const models = new Proxy(snapshot.models, {
       get(target, key) {
         if (key === 'streamSimple') {
           return (model: unknown, context: unknown, callOptions?: Record<string, unknown>) =>
-            target.streamSimple(model, context, withPriority(callOptions))
+            target.streamSimple(model, context, withTier(selectedTier, callOptions))
         }
         const value = Reflect.get(target, key, target) as unknown
         return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value

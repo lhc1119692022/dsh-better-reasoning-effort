@@ -11,9 +11,9 @@
  *
  * @module dsh-better-reasoning-effort/fast-mode/controller
  */
-import { adapterPrototypeOf, descriptorSupportsFast, installFastBridge, isGptModel, type FastBridge } from './bridge.js'
+import { adapterPrototypeOf, descriptorSupportsFast, installFastBridge, isGptModel, type FastBridge, type FastMode } from './bridge.js'
 
-/** Upper bound of remembered sessions; the oldest flag is evicted first. */
+/** Upper bound of remembered sessions; the oldest mode is evicted first. */
 const MAX_SESSIONS = 1000
 
 /** What the controller needs from the Host, read lazily on every request. */
@@ -21,9 +21,9 @@ export type LlmLookup = () => unknown
 
 /** Body of the status route. */
 export interface FastStatus {
-  /** The session's Fast flag. */
-  enabled: boolean
-  /** Whether the requested route/model can carry the priority tier. */
+  /** The session's selected tier, or off for pass-through. */
+  mode: FastMode
+  /** Whether the requested route/model can carry the selected tier. */
   supported: boolean
   /** Fast is applied to this route's next requests. */
   active: boolean
@@ -37,7 +37,7 @@ interface StateInput {
   sessionId: string
   provider: string
   model: string
-  enabled?: boolean
+  mode?: FastMode
 }
 
 interface AdapterLike {
@@ -56,8 +56,13 @@ function parseInput(input: unknown): StateInput | undefined {
   const provider = text('provider')
   const model = text('model')
   if (sessionId === undefined || provider === undefined || model === undefined) return undefined
-  if (value['enabled'] !== undefined && typeof value['enabled'] !== 'boolean') return undefined
-  return { sessionId, provider, model, ...(typeof value['enabled'] === 'boolean' ? { enabled: value['enabled'] } : {}) }
+  const mode = value['mode']
+  if (mode !== undefined && mode !== 'off' && mode !== 'fast' && mode !== 'ultrafast') return undefined
+  // Older composer builds wrote only a boolean. Never translate an unknown tier.
+  const enabled = value['enabled']
+  if (enabled !== undefined && (typeof enabled !== 'boolean' || mode !== undefined)) return undefined
+  const selection = mode ?? (enabled === undefined ? undefined : enabled ? 'fast' : 'off')
+  return { sessionId, provider, model, ...(selection === undefined ? {} : { mode: selection }) }
 }
 
 /** The adapter instance registered for a provider route, or undefined. */
@@ -75,11 +80,11 @@ export function adapterFor(llm: unknown, provider: string): unknown {
  * @param warn - one-line diagnostic sink.
  */
 export function createFastController(getLlm: LlmLookup, warn: (message: string) => void = () => {}) {
-  const enabledSessions = new Set<string>()
+  const sessions = new Map<string, Exclude<FastMode, 'off'>>()
   let bridge: FastBridge | undefined
   let disposed = false
 
-  const isEnabled = (sessionId: string): boolean => enabledSessions.has(sessionId)
+  const modeOf = (sessionId: string): FastMode => sessions.get(sessionId) ?? 'off'
 
   const ensureBridge = (adapter: unknown): void => {
     if (disposed) return
@@ -87,7 +92,7 @@ export function createFastController(getLlm: LlmLookup, warn: (message: string) 
     if (proto === undefined || bridge?.target === proto) return
     try {
       bridge?.dispose()
-      bridge = installFastBridge(proto, isEnabled)
+      bridge = installFastBridge(proto, modeOf)
     } catch (error) {
       bridge = undefined
       warn(`Fast bridge unavailable: ${error instanceof Error ? error.message : String(error)}`)
@@ -109,14 +114,14 @@ export function createFastController(getLlm: LlmLookup, warn: (message: string) 
     return supported && bridge !== undefined
   }
 
-  const remember = (sessionId: string, enabled: boolean): void => {
-    enabledSessions.delete(sessionId)
-    if (!enabled) return
-    enabledSessions.add(sessionId)
-    while (enabledSessions.size > MAX_SESSIONS) {
-      const oldest = enabledSessions.values().next().value
+  const remember = (sessionId: string, mode: FastMode): void => {
+    sessions.delete(sessionId)
+    if (mode === 'off') return
+    sessions.set(sessionId, mode)
+    while (sessions.size > MAX_SESSIONS) {
+      const oldest = sessions.keys().next().value
       if (oldest === undefined) break
-      enabledSessions.delete(oldest)
+      sessions.delete(oldest)
     }
   }
 
@@ -129,20 +134,20 @@ export function createFastController(getLlm: LlmLookup, warn: (message: string) 
     } catch {
       return { ok: false, error: { code: 'UNAVAILABLE' } }
     }
-    if (request.enabled === true && !supported) return { ok: false, error: { code: 'UNSUPPORTED' } }
-    if (request.enabled !== undefined) remember(request.sessionId, request.enabled)
-    const enabled = isEnabled(request.sessionId)
-    return { ok: true, value: { enabled, supported, active: enabled && supported } }
+    if (request.mode !== undefined && request.mode !== 'off' && !supported) return { ok: false, error: { code: 'UNSUPPORTED' } }
+    if (request.mode !== undefined) remember(request.sessionId, request.mode)
+    const mode = modeOf(request.sessionId)
+    return { ok: true, value: { mode, supported, active: mode !== 'off' && supported } }
   }
 
   return {
     handle,
-    isEnabled,
+    modeOf,
     dispose(): void {
       disposed = true
       bridge?.dispose()
       bridge = undefined
-      enabledSessions.clear()
+      sessions.clear()
     },
   }
 }

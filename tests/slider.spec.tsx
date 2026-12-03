@@ -271,9 +271,9 @@ describe('GPT Fast toggle beside the slider', () => {
 
   it('renders the bolt only when the host confirms support, and toggles it', async () => {
     const fetchSpy = vi.fn(async (_url: string, init: { body: string }) => {
-      const body = JSON.parse(init.body) as { enabled?: boolean }
-      const enabled = body.enabled === true
-      return { json: async () => ({ ok: true, value: { enabled, supported: true, active: enabled } }) }
+      const body = JSON.parse(init.body) as { mode?: string }
+      const mode = body.mode ?? 'off'
+      return { json: async () => ({ ok: true, value: { mode, supported: true, active: mode !== 'off' } }) }
     })
     vi.stubGlobal('fetch', fetchSpy)
     try {
@@ -285,11 +285,15 @@ describe('GPT Fast toggle beside the slider', () => {
         return found!
       })
       expect(button.querySelector('path')?.getAttribute('d')).toBe('m13 2-9 12h7l-1 8 10-12h-7l0-8Z')
-      expect(button.getAttribute('aria-pressed')).toBe('false')
+      expect(button.getAttribute('data-mode')).toBe('off')
+      expect(button.getAttribute('aria-label')).toBe('fastInactiveTitle')
       expect(JSON.parse((fetchSpy.mock.calls[0]![1]).body)).toEqual({ sessionId: 'session-a', provider: 'magpie-responses', model: 'mc-gpt/gpt-6.1-sol' })
-      button.click()
-      await vi.waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'))
-      expect(JSON.parse((fetchSpy.mock.calls[1]![1]).body)).toMatchObject({ enabled: true })
+      for (const [mode, label] of [['fast', 'fastActiveTitle'], ['ultrafast', 'ultrafastActiveTitle'], ['off', 'fastInactiveTitle']]) {
+        button.click()
+        await vi.waitFor(() => expect(button.getAttribute('data-mode')).toBe(mode))
+        expect(button.getAttribute('aria-label')).toBe(label)
+        expect(JSON.parse(fetchSpy.mock.lastCall![1].body)).toEqual({ sessionId: 'session-a', provider: 'magpie-responses', model: 'mc-gpt/gpt-6.1-sol', mode })
+      }
       // The slider itself is untouched.
       expect(container.querySelector('input[type="range"]')).not.toBeNull()
       root.unmount()
@@ -299,7 +303,7 @@ describe('GPT Fast toggle beside the slider', () => {
   })
 
   it('renders nothing when the host says unsupported, fails, or no session is known', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ ok: true, value: { enabled: false, supported: false, active: false } }) })))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ ok: true, value: { mode: 'off', supported: false, active: false } }) })))
     try {
       const { directory } = fixture()
       const unsupported = await mountWithSession(directory, 'session-b')

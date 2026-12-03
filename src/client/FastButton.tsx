@@ -1,7 +1,7 @@
 /**
  * The optional GPT Fast toggle: an icon-only lightning button placed to the
  * right of the composer effort slider. It renders NOTHING until the Host
- * confirms the session's current route/model can carry the priority tier,
+ * confirms the session's current route/model supports speed modes,
  * and nothing again on any failure, so the slider is never affected.
  *
  * The bolt glyph is borrowed from Delthin/dsh-fast's composer button (the
@@ -9,16 +9,21 @@
  *
  * @module dsh-better-reasoning-effort/client/FastButton
  */
-import { Component, createElement, useCallback, useEffect, useState } from 'react'
+import { Component, createElement, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { FAST_STATE_PATH } from '../constants.js'
-import { fastKey, fastSnapshot, publishFast } from './fast-status-store.js'
+import { fastKey, fastRevision, fastSnapshot, publishFast, subscribeFast } from './fast-status-store.js'
 
 /** Delthin/dsh-fast's bolt path, verbatim. */
-const BOLT_PATH = 'm13 2-9 12h7l-1 8 10-12h-7l0-8Z'
+export const BOLT_PATH = 'm13 2-9 12h7l-1 8 10-12h-7l0-8Z'
+export const ULTRA_SPEED_LINES = 'M18 3h4m-5 3h4'
+
+type FastMode = 'off' | 'fast' | 'ultrafast'
+const NEXT_MODE = { off: 'fast', fast: 'ultrafast', ultrafast: 'off' } as const
+const TITLE_KEY = { off: 'fastInactiveTitle', fast: 'fastActiveTitle', ultrafast: 'ultrafastActiveTitle' } as const
 
 export interface FastStatus {
-  enabled: boolean
+  mode: FastMode
   supported: boolean
   active: boolean
 }
@@ -27,14 +32,14 @@ type FastResult = { ok: true; value: FastStatus } | { ok: false; error?: { code?
 
 /**
  * POST the Fast state route.
- * @param body - session, route and model; `enabled` writes the flag.
+ * @param body - session, route and model; `mode` changes the session mode.
  * @returns the status, or undefined on any failure.
  */
 export async function requestFastState(body: {
   sessionId: string
   provider: string
   model: string
-  enabled?: boolean
+  mode?: FastMode
 }, signal?: AbortSignal): Promise<FastStatus | undefined> {
   try {
     const response = await fetch(FAST_STATE_PATH, {
@@ -45,7 +50,8 @@ export async function requestFastState(body: {
       ...(signal === undefined ? {} : { signal }),
     })
     const result = await response.json() as FastResult
-    return result.ok ? result.value : undefined
+    if (!result.ok || !Object.prototype.hasOwnProperty.call(NEXT_MODE, result.value?.mode)) return undefined
+    return result.value
   } catch {
     return undefined
   }
@@ -60,16 +66,17 @@ export interface FastButtonProps {
 
 function FastToggle({ sessionId, provider, model, t }: FastButtonProps): ReactNode {
   const key = fastKey(sessionId, provider, model)
-  const [status, setStatus] = useState<FastStatus | undefined>(() => fastSnapshot(key))
+  const subscribe = useCallback((listener: () => void) => subscribeFast(key, listener), [key])
+  const snapshot = useCallback(() => fastSnapshot(key), [key])
+  const status = useSyncExternalStore(subscribe, snapshot, snapshot)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
+    const revision = fastRevision(key)
     void requestFastState({ sessionId, provider, model }, controller.signal).then(next => {
-      if (controller.signal.aborted) return
-      publishFast(key, next)
-      setStatus(next)
+      if (!controller.signal.aborted && fastRevision(key) === revision) publishFast(key, next)
     })
     return () => { controller.abort() }
   }, [key, sessionId, provider, model])
@@ -78,27 +85,27 @@ function FastToggle({ sessionId, provider, model, t }: FastButtonProps): ReactNo
     if (pending || status === undefined) return
     setPending(true)
     setFailed(false)
-    void requestFastState({ sessionId, provider, model, enabled: !status.enabled }).then(next => {
+    void requestFastState({ sessionId, provider, model, mode: NEXT_MODE[status.mode] }).then(next => {
       setPending(false)
       if (next === undefined) {
         setFailed(true)
         return
       }
       publishFast(key, next)
-      setStatus(next)
     })
   }, [key, pending, status, sessionId, provider, model])
 
   if (status === undefined || !status.supported) return null
   const on = status.active
-  const title = failed ? t('fastFailedTitle') : on ? t('fastActiveTitle') : t('fastInactiveTitle')
+  const label = t(TITLE_KEY[status.mode])
+  const title = failed ? `${t('fastFailedTitle')} ${label}` : label
   return createElement('button', {
     type: 'button',
     className: 'bre-fast-button',
     'data-active': on ? 'true' : 'false',
-    'aria-pressed': on,
+    'data-mode': status.mode,
     'aria-busy': pending,
-    'aria-label': on ? t('fastAriaOn') : t('fastAriaOff'),
+    'aria-label': title,
     title,
     disabled: pending,
     onClick: toggle,
@@ -111,7 +118,8 @@ function FastToggle({ sessionId, provider, model, t }: FastButtonProps): ReactNo
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
     'aria-hidden': true,
-  }, createElement('path', { d: BOLT_PATH })))
+  }, createElement('path', { d: BOLT_PATH }),
+  status.mode === 'ultrafast' ? createElement('path', { d: ULTRA_SPEED_LINES }) : null))
 }
 
 /** A failure inside the toggle renders nothing; the slider stays intact. */

@@ -854,7 +854,8 @@ body:not([data-ds-dark-theme]) .bre-effort.is-dragging .bre-effort-knob {
   border-color: currentColor;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.bre-fast-button[data-active=true] svg { fill: currentColor; }
+.bre-fast-button[data-mode=ultrafast], .bre-fast-model-bolt[data-mode=ultrafast] { color: #9356d8; }
+.bre-fast-button[data-active=true] svg, .bre-fast-model-bolt { fill: currentColor; }
 .bre-fast-button:disabled { opacity: .55; cursor: progress; }
 .bre-fast-button:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);

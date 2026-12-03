@@ -10,18 +10,18 @@ interface ModelLabelOwner {
 }
 import { isGptModel } from '../../fast-mode/bridge.js'
 import { PLUGIN_ID } from '../../constants.js'
-import { requestFastState } from '../FastButton.js'
+import { BOLT_PATH, requestFastState, ULTRA_SPEED_LINES } from '../FastButton.js'
 import { fastKey, fastRevision, fastSnapshot, publishFast, subscribeFast } from '../fast-status-store.js'
 import type { ClientContext, SlotRegistrarFace } from '../types.js'
 
-const BOLT_PATH = 'm13 2-9 12h7l-1 8 10-12h-7l0-8Z'
 type Props = ModelLabelOwner & {
   sessionId?: string
   resolveBadge: (text: unknown) => string
   activeTitle?: string
+  ultrafastTitle?: string
 }
 
-export function FastModelLabel({ sessionId, provider, model, placement, resolveBadge, activeTitle }: Props): ReactNode {
+export function FastModelLabel({ sessionId, provider, model, placement, resolveBadge, activeTitle, ultrafastTitle }: Props): ReactNode {
   const key = fastKey(sessionId ?? '', provider.id, model.id)
   const subscribe = useCallback((listener: () => void) => subscribeFast(key, listener), [key])
   const snapshot = useCallback(() => fastSnapshot(key), [key])
@@ -43,12 +43,14 @@ export function FastModelLabel({ sessionId, provider, model, placement, resolveB
   const badge = model.badge === undefined ? null : createElement('span', {
     className: 'bre-fast-model-badge', 'data-tone': model.badge.tone,
   }, resolveBadge(model.badge.text))
+  const markerTitle = status?.mode === 'ultrafast' ? ultrafastTitle : activeTitle
   const bolt = placement === 'trigger' && status?.active === true
     ? createElement('svg', {
       className: 'bre-fast-model-bolt', viewBox: '0 0 24 24', fill: 'none',
       stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round',
-      strokeLinejoin: 'round', 'aria-hidden': true,
-    }, activeTitle === undefined ? null : createElement('title', null, activeTitle), createElement('path', { d: BOLT_PATH }))
+      strokeLinejoin: 'round', 'data-mode': status.mode, role: 'img', 'aria-label': markerTitle,
+    }, markerTitle === undefined ? null : createElement('title', null, markerTitle), createElement('path', { d: BOLT_PATH }),
+    status.mode === 'ultrafast' ? createElement('path', { d: ULTRA_SPEED_LINES }) : null)
     : null
   return createElement('span', { className: 'bre-fast-model-label' },
     bolt,
@@ -70,7 +72,8 @@ export function registerFastModelLabel(ctx: ClientContext, t: (key: string) => s
       id: `${PLUGIN_ID}-fast-model-label`,
       inject: (sessionId?: string) => ({
         sessionId,
-        activeTitle: t('fastActiveTitle'),
+        activeTitle: t('fastMarker'),
+        ultrafastTitle: t('ultrafastMarker'),
         resolveBadge: (text: NonNullable<ModelLabelOwner['model']['badge']>['text']) =>
           locale.resolveText?.(text) ?? (typeof text === 'string' ? text : ''),
       }),

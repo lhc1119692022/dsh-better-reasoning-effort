@@ -598,7 +598,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     })
   }
 
-  // Optional GPT Fast (session-scoped `service_tier: "priority"`). Isolated
+  // Optional GPT Fast (session-scoped fast/ultrafast service tiers). Isolated
   // from every reasoning-effort feature: it depends on no injected service
   // (the `llm` service is read lazily per request), registers one exact route
   // below beside the plugin's other routes, and its bridge only wraps the live
