@@ -1,15 +1,15 @@
 {
   "name": "dsh-better-reasoning-effort",
   "version": "0.5.5",
-  "description": "Per-model reasoning effort and input modalities for third-party providers, plus a session-level GPT Fast toggle for Magpie priority service.",
+  "description": "Per-model reasoning effort and input modalities for third-party providers, plus a session-level GPT speed selector for Fast and Ultra Fast tiers.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/HaoyueQin/dsh-better-reasoning-effort.git"
+    "url": "git+https://github.com/lhc1119692022/dsh-better-reasoning-effort.git"
   },
-  "homepage": "https://github.com/HaoyueQin/dsh-better-reasoning-effort",
+  "homepage": "https://github.com/lhc1119692022/dsh-better-reasoning-effort",
   "bugs": {
-    "url": "https://github.com/HaoyueQin/dsh-better-reasoning-effort/issues"
+    "url": "https://github.com/lhc1119692022/dsh-better-reasoning-effort/issues"
   },
   "keywords": [
     "deepseek-harness",

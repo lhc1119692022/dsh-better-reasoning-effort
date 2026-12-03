@@ -1,15 +1,9 @@
 // 纯本地复现：DSH 经 pi-ai 发往 中转站 的实际 wire body，不启动 DSH、不联网。
 // 做法：把 pi-ai openai-completions 的 streamSimple 指向本地回显服务，
-// 抓它真正 POST 出去的 JSON。pi-ai 版本与 DSH checkout 内嵌的一致。
+// 抓它真正 POST 出去的 JSON，使用 npm ci 安装的 pi-ai 依赖。
 // 用法：node scripts/wire-repro.mjs
 import http from 'node:http';
-import { pathToFileURL } from 'node:url';
-
-// 经 llm-pi-ai 的 node_modules symlink 解析，DSH 升级 pi-ai 后依然有效。
-const PI_API = pathToFileURL(
-  'D:/Project/deepseek-harness-dev/packages/llm/llm-pi-ai/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js',
-).href;
-const { streamSimple } = await import(PI_API);
+import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
 
 const captured = [];
 const server = http.createServer((req, res) => {
@@ -21,12 +15,16 @@ const server = http.createServer((req, res) => {
     res.end('data: [DONE]\n\n');
   });
 });
-await new Promise((r) => server.listen(8899, '127.0.0.1', r));
+await new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', resolve);
+});
+const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
 
 const glmModel = {
   id: 'glm-5.3-flash',
-  provider: 'suiyue-repro',
-  baseUrl: 'http://127.0.0.1:8899/v1',
+  provider: 'local-repro',
+  baseUrl,
   input: ['text', 'image'],
   reasoning: true,
   // 与插件知识库 glm-5-3-flash 条目一致：low/high/max，无 off
@@ -35,8 +33,8 @@ const glmModel = {
 };
 const qwenModel = {
   id: 'qwen3.8-flash',
-  provider: 'suiyue-repro',
-  baseUrl: 'http://127.0.0.1:8899/v1',
+  provider: 'local-repro',
+  baseUrl,
   input: ['text', 'image'],
   reasoning: true,
   // 与插件知识库 qwen-3-8 条目一致：off:null（关=不发值）
@@ -83,12 +81,14 @@ async function one(label, model, reasoning, useCtx = ctx) {
   if (useCtx !== ctx) console.log('messages=' + JSON.stringify(parsed.messages));
 }
 
-await one('GLM Default（对应模型Pro测试页）', glmModel, undefined);
-await one('GLM 显式 max', glmModel, 'max');
-await one('GLM 显式 off（设置里已删掉的档）', glmModel, 'off');
-await one('Qwen Default', qwenModel, undefined);
-await one('Qwen 显式 low（issue最新要求测的）', qwenModel, 'low');
-await one('GLM 显式 high + 系统提示（对应图六对话页）', glmModel, 'high', sysCtx);
-await one('Qwen Default + 系统提示（对应图三/图四对话页）', qwenModel, undefined, sysCtx);
-
-server.close();
+try {
+  await one('GLM Default', glmModel, undefined);
+  await one('GLM 显式 max', glmModel, 'max');
+  await one('GLM 显式 off', glmModel, 'off');
+  await one('Qwen Default', qwenModel, undefined);
+  await one('Qwen 显式 low', qwenModel, 'low');
+  await one('GLM 显式 high + 系统提示', glmModel, 'high', sysCtx);
+  await one('Qwen Default + 系统提示', qwenModel, undefined, sysCtx);
+} finally {
+  await new Promise((resolve) => server.close(resolve));
+}
