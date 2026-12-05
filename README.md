@@ -4,9 +4,19 @@
 
 Configure how much a third-party model reasons in DeepSeek Harness. Set a default for each model on the **Models** page, then use the slider in the composer’s model menu to change the effort for a conversation. For compatible GPT gateways, the lightning button controls request speed **separately** from reasoning effort.
 
-## Install from source
+## Install
 
-This repository is [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort). It has not published its own npm package. Use Node.js 24 and npm to build this checkout:
+In DSH, open **Plugins → Add plugin** and enter the package name:
+
+```text
+@lhc1119692022/dsh-better-reasoning-effort
+```
+
+Add `@0.5.5` to the name to pin that version. The plugin installs from the public npm registry.
+
+### Install from source
+
+This repository is [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort). Use Node.js 24 and npm to build this checkout:
 
 ```sh
 git clone https://github.com/lhc1119692022/dsh-better-reasoning-effort.git

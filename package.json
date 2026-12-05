@@ -1,5 +1,5 @@
 {
-  "name": "dsh-better-reasoning-effort",
+  "name": "@lhc1119692022/dsh-better-reasoning-effort",
   "version": "0.5.5",
   "description": "Per-model reasoning effort and input modalities for third-party providers, plus a session-level GPT speed selector for Fast and Ultra Fast tiers.",
   "license": "MIT",
@@ -50,6 +50,9 @@
     "locale/*.json"
   ],
   "icon": "./icon.svg",
+  "publishConfig": {
+    "access": "public"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

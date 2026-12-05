@@ -4,9 +4,19 @@
 
 在 DeepSeek Harness 的**模型**设置页为第三方模型配置默认思考强度，再用输入框模型菜单里的滑块调整当前对话。兼容的 GPT 网关还可以通过闪电按钮选择速度档位，**不会改变思考强度**。
 
-## 从源码安装
+## 安装
 
-当前仓库为 [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort)，尚未独立发布 npm 包。使用 Node.js 24 和 npm 构建本地插件：
+在 DSH 的**插件 → 添加插件**中输入包名：
+
+```text
+@lhc1119692022/dsh-better-reasoning-effort
+```
+
+需要固定版本时写成 `@lhc1119692022/dsh-better-reasoning-effort@0.5.5`。插件从 npm 官方源安装。
+
+### 从源码构建
+
+当前仓库为 [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort)。使用 Node.js 24 和 npm 构建本地插件：
 
 ```sh
 git clone https://github.com/lhc1119692022/dsh-better-reasoning-effort.git
