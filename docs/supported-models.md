@@ -6,7 +6,7 @@
 >
 > **Data source**: [`src/knowledge.ts`](../src/knowledge.ts), the authoritative set Auto-adapt actually consults. This file is generated — edit the source and re-run the script.
 
-当前共 **65** 个条目（55 个带推理档位，10 个声明为无推理控制；46 个声明图片输入）。核对基线：2026-08 对照各厂商官方文档全量复核并交叉核对公开目录；2026-09 增补（DeepSeek V4.1-Flash、Step-5-Preview、MiMo v2.5–2.6、Grok 4.7）。
+当前共 **71** 个条目（61 个带推理档位，10 个声明为无推理控制；52 个声明图片输入）。核对基线：2026-08 对照各厂商官方文档全量复核并交叉核对公开目录；2026-09 增补（DeepSeek V4.1-Flash、Step-5-Preview、MiMo v2.5–2.6、Grok 4.7）；2026-12 增补（Gemini 4 Neon/Hydrogen/Argon、Gemma 4、Claude 5.5/5.2、GPT-6.1/6.2、Kimi K3.1 Pro、MiniMax-M3.1-Flash、Mistral Large 4）。
 
 **图例**
 
@@ -49,7 +49,8 @@
 | openai-chat<br>`gpt-5.1-chat-latest`<br>`gpt-5.2-chat-latest`<br>`gpt-5.3-chat-latest`<br>`gpt-5-chat-latest`<br>`gpt-chat-latest`<br>`gpt-5-chat`<br>`gpt-5.1-chat`<br>`gpt-5.2-chat`<br>`gpt-5.3-chat` | —（无推理控制） | — | ✅ | 128,000 / 16,384 |  |
 | openai-o<br>`o1`<br>`o3`<br>`o4` | low → low · medium → medium · high → high | medium | ✅ | 200,000 / 100,000 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | openai-gpt-oss<br>`gpt-oss` | low → low · medium → medium · high → high | low | ❌ | 131,072 / 131,072 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
-| openai-gpt-6-astra<br>`gpt-6-astra`<br>`gpt-6` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | — | ✅ | 1,050,000 / 128,000 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| openai-gpt-6-1-terra<br>`gpt-6.1-terra`<br>`gpt-6-luna`<br>`gpt-6-sol` | off → none · low → low · medium → medium · high → high · xhigh → xhigh · max → max | — | ✅ | 1,050,000 / 128,000 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| openai-gpt-6-astra<br>`gpt-6.2-astra`<br>`gpt-6.1-sol`<br>`gpt-6-astra`<br>`gpt-6.2`<br>`gpt-6.1`<br>`gpt-6` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | — | ✅ | 1,050,000 / 128,000 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | openai-gpt-5-6-cyber<br>`gpt-5.6-cyber` | low → low · medium → medium · high → high · xhigh → xhigh | — | ✅ | 400,000 / 128,000 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | openai-gpt-4o<br>`gpt-4o` | —（无推理控制） | — | ✅ | 128,000 / 16,384 |  |
 | openai-gpt-4-1<br>`gpt-4.1` | —（无推理控制） | — | ✅ | 1,047,576 / 32,768 |  |
@@ -71,7 +72,8 @@
 - **`openai-chat`**：-chat 系列（官方 id 为 gpt-5.x-chat-latest）为非推理聊天模型，不支持 effort 参数（勿勾思考档）；官方支持图片输入，128K / 16,384 输出。gpt-5-chat-latest 已于 2026-07-23 下架、gpt-chat-latest 已无官方页面（保留模式供网关）。
 - **`openai-o`**：OpenAI o 系档位：Low / Medium / High。官方已于 2026-06 公告退役（o1/o1-pro/o3-mini/o4-mini 2026-10-23 移除、o3/o3-pro 2026-12-11），网关残留仍可命中；多数 o 系端点收图（o3-mini 例外）。
 - **`openai-gpt-oss`**：GPT-OSS 开源权重（Ollama/vLLM 常见）：reasoning effort Low / Medium / High，纯文本，131K 上下文 / 131K 输出。2026-09 复核：官方模型页现在写 Chat Completions = Not supported、无图片输入（默认 Low 来自官方 CLI，不是 API 页），因此这里不再声明 Off。
-- **`openai-gpt-6-astra`**：GPT-6 Astra 档位：Low / Medium / High / XHigh / Max——**没有 None 档**（官方原文：设为 none 返回 HTTP 400），因此本条目不声明 Off。带图输入，1,050,000 上下文 / 128,000 输出；AI 官方默认档位未公布，故不填。工具调用需走 Responses API。
+- **`openai-gpt-6-1-terra`**：GPT-6 Luna / Sol 与 GPT-6.1 Terra 档位：None / Low / Medium / High / XHigh / Max，带图输入、128K 输出。GPT-6 Astra / 6.1 Sol / 6.2 Astra 不支持 None 档（见 openai-gpt-6-astra）。
+- **`openai-gpt-6-astra`**：GPT-6 Astra / GPT-6.1 Sol / GPT-6.2 Astra 档位：Low / Medium / High / XHigh / Max——**没有 None 档**（官方原文：设为 none 返回 HTTP 400），因此本条目不声明 Off。带图输入，1,050,000 上下文 / 128,000 输出；官方默认档位未公布，故不填。工具调用需走 Responses API。
 - **`openai-gpt-5-6-cyber`**：GPT-5.6-Cyber：官方模型页未单列 effort 值域（不等于不支持），故按同代保守档 Low / Medium / High / XHigh；该型号仅 Responses API，带图输入、400K 上下文。官方支持的其他档位可手调后应用。
 - **`openai-gpt-4o`**：GPT-4o 代际：非推理模型，不支持 effort 参数（勿勾思考档）；图片输入全系标配，128K / 16,384 输出。
 - **`openai-gpt-4-1`**：GPT-4.1 全系（含 mini/nano）：非推理模型，不支持 effort 参数；官方 1,047,576 上下文 / 32,768 输出，全系带图输入。
@@ -83,7 +85,7 @@
 
 | 模型 / 匹配写法 | 档位 → wire 拼写 | 默认档 | 图片 | 容量（上下文 / 最大输出） | 兼容开关 |
 |---|---|---|---|---|---|
-| anthropic-claude-5<br>`claude-fable-5`<br>`claude-mythos-5`<br>`claude-opus-5`<br>`claude-sonnet-5` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | high | ✅ | 1,000,000 / 128,000 | supportsReasoningEffort: ✓；anthropic 自适应思考钉扎 |
+| anthropic-claude-5<br>`claude-fable-5`<br>`claude-mythos-5`<br>`claude-opus-5`<br>`claude-sonnet-5`<br>`claude-haiku-5` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | high | ✅ | 1,000,000 / 128,000 | supportsReasoningEffort: ✓；anthropic 自适应思考钉扎 |
 | anthropic-claude-5-1<br>`claude-fable-5-1`<br>`claude-mythos-5-1` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | high | ✅ | 1,000,000 / 128,000 | supportsReasoningEffort: ✓；anthropic 自适应思考钉扎 |
 | anthropic-claude-mythos-preview<br>`claude-mythos-preview` | low → low · medium → medium · high → high · max → max | high | ✅ | 1,000,000 / 128,000 | supportsReasoningEffort: ✓；anthropic 自适应思考钉扎 |
 | anthropic-claude-opus-4-high<br>`claude-opus-4-8`<br>`claude-opus-4-7` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | high | ✅ | 1,000,000 / 128,000 | supportsReasoningEffort: ✓；anthropic 自适应思考钉扎 |
@@ -93,7 +95,7 @@
 
 **条目备注**
 
-- **`anthropic-claude-5`**：Claude 5 代（Fable 5 / Mythos 5 / Opus 5 / Sonnet 5）档位：Low / Medium / High(默认) / XHigh / Max；Fable 5.1 与 Mythos 5.1 见单独条目，Mythos Preview 仅至 Max。1M 上下文 / 128K 输出（Batch 300K）。官方支持 PDF 输入。注意：Anthropic 官方 OpenAI 兼容层会忽略 effort 参数，声明在第三方网关映射时生效。
+- **`anthropic-claude-5`**：Claude 5 代（Fable 5/5.2、Mythos 5、Opus 5/5.5、Sonnet 5/5.5、Haiku 5.5）档位：Low / Medium / High(默认) / XHigh / Max；Fable 5.1 与 Mythos 5.1 见单独条目，Mythos Preview 仅至 Max。1M 上下文 / 128K 输出（Batch 300K）。官方支持 PDF 输入。注意：Anthropic 官方 OpenAI 兼容层会忽略 effort 参数，声明在第三方网关映射时生效。
 - **`anthropic-claude-5-1`**：Claude Fable 5.1 / Mythos 5.1：官方档位 Low / Medium / High(默认) / XHigh / Max，自适应思考常开（不接受 enabled/disabled）。1M 上下文 / 128K 输出；这两型也是官方唯一允许会话中途改档的（需 beta header，本插件不涉及）。
 - **`anthropic-claude-mythos-preview`**：Claude Mythos Preview：官方档位 Low / Medium / High / Max（无 XHigh），1M 上下文。
 - **`anthropic-claude-opus-4-high`**：Claude Opus 4.7/4.8 档位：Low / Medium / High(默认) / XHigh / Max；xhigh 为官方推荐的编码起步档。1M 上下文。
@@ -105,11 +107,17 @@
 
 | 模型 / 匹配写法 | 档位 → wire 拼写 | 默认档 | 图片 | 容量（上下文 / 最大输出） | 兼容开关 |
 |---|---|---|---|---|---|
+| google-gemini-4-xhigh<br>`gemini-4-neon`<br>`gemini-4-hydrogen` | low → low · medium → medium · high → high · xhigh → xhigh | — | ✅ | 1,048,576 / 65,536 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| google-gemini-4-argon<br>`gemini-4-argon` | low → low · medium → medium · high → high | — | ✅ | 1,048,576 / 32,768 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| google-gemma-4<br>`gemma-4`<br>`gemma4` | minimal → minimal · high → high | — | ✅ | 262,144 / 32,768 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | google-gemini<br>`gemini` | low → low · medium → medium · high → high | — | ✅ | 1,048,576 / 65,536 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 
 **条目备注**
 
-- **`google-gemini`**：Gemini 通用安全档：Low / Medium / High（官方 OpenAI 兼容映射表另收 minimal：2.5 系映射为 1,024 预算、3.1 Flash-Lite/3 Flash 原生 minimal、3.1 Pro 落 low）。none 仅能关 2.5 非 Pro；2.5 Pro 与 3 代不可关；各型默认不一（flash-lite 默认关）。官方另收音频/视频/PDF。
+- **`google-gemini-4-xhigh`**：Gemini 4 Neon / Hydrogen 档位：Low / Medium / High / XHigh（思考不可关闭）。支持图文音视频与 PDF 输入（核心词表含图片）。经原生 Google 协议（google-generative-ai）发送 XHigh 时，本插件宿主桥接会自动将 thinkingLevel 透传为 XHIGH。
+- **`google-gemini-4-argon`**：Gemini 4 Argon 档位：Low / Medium / High（无 XHigh，思考不可关闭）；1M 上下文 / 32K 最大输出，带图输入。
+- **`google-gemma-4`**：Google Gemma 4（如 gemma-4-26b-a4b-it / gemma-4-31b-it）：官方 thinkingLevel 档位 Minimal / High；256K 上下文 / 32K 输出，带图输入。
+- **`google-gemini`**：Gemini 通用安全档：Low / Medium / High（官方 OpenAI 兼容映射表另收 minimal：2.5 系映射为 1,024 预算、3.1 Flash-Lite/3 Flash 原生 minimal、3.1 Pro 落 low）。none 仅能关 2.5 非 Pro；2.5 Pro 与 3 代不可关；各型默认不一（flash-lite 默认关）。Gemini 4 Neon / Hydrogen 见上方独立条目（含 XHigh）。官方另收音频/视频/PDF。
 
 ## xAI Grok
 
@@ -134,12 +142,14 @@
 | 模型 / 匹配写法 | 档位 → wire 拼写 | 默认档 | 图片 | 容量（上下文 / 最大输出） | 兼容开关 |
 |---|---|---|---|---|---|
 | mistral-magistral<br>`magistral` | —（无推理控制） | — | ❌ | 32,768 / 32,768 |  |
-| mistral-medium-3<br>`mistral-medium-3.5`<br>`mistral-small-latest`<br>`mistral-small-2603` | off → none · high → high | off | ✅ |  | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| mistral-large-4<br>`mistral-large-4` | low → low · medium → medium · high → high | — | ✅ | 1,048,576 / 262,144 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| mistral-medium-3<br>`mistral-medium-3.5`<br>`mistral-medium-2604`<br>`mistral-medium-latest`<br>`mistral-small-latest`<br>`mistral-small-2603` | off → none · high → high | off | ✅ |  | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 
 **条目备注**
 
 - **`mistral-magistral`**：Magistral 原生思考线（无 effort 参数，为 prompt_mode 语义），官方已于 2026-07-28 声明弃用、逐步撤出；现役推理走 mistral-small-2603 / mistral-medium-3-5 的 reasoning_effort（见下条）。
-- **`mistral-medium-3`**：Mistral 现役推理档：None / High——官方 reasoning_effort 枚举（mistral-common 协议库）即 none/high；mistral-small-2603（Small 4）与 mistral-medium-3-5 经它控制，Medium 3.5 带视觉。容量未在官方目录页单列，不提供。
+- **`mistral-large-4`**：Mistral Large 4（含 mistral-large-4-0-8）：档位 Low / Medium / High（无 Off），带图输入，1M 上下文 / 256K 最大输出。
+- **`mistral-medium-3`**：Mistral 现役推理档：None / High——官方 reasoning_effort 枚举（mistral-common 协议库）即 none/high；mistral-small-2603（Small 4）与 mistral-medium-3-5 / 2604 经它控制，Medium 3.5 带视觉。容量未在官方目录页单列，不提供。
 
 ## Qwen（通义千问）
 
@@ -181,7 +191,7 @@
 
 | 模型 / 匹配写法 | 档位 → wire 拼写 | 默认档 | 图片 | 容量（上下文 / 最大输出） | 兼容开关 |
 |---|---|---|---|---|---|
-| kimi-k3<br>`kimi-k3` | low → low · high → high · max → max | max | ✅ | 1,048,576 / — | thinkingFormat: openai；supportsReasoningEffort: ✓ |
+| kimi-k3<br>`kimi-k3`<br>`k3.1-pro` | low → low · high → high · max → max | max | ✅ | 1,048,576 / — | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | kimi-k2-vision<br>`kimi-k2.6`<br>`kimi-k2.5` | off →（不发送） · high → high | high | ✅ | 262,144 / — | thinkingFormat: deepseek |
 | kimi-k27-code<br>`kimi-k2.7` | high → high | high | ✅ | 262,144 / — | thinkingFormat: deepseek |
 | kimi-moonshot-v1-vision<br>`moonshot-v1-8k-vision`<br>`moonshot-v1-32k-vision`<br>`moonshot-v1-128k-vision` | —（无推理控制） | — | ✅ |  |  |
@@ -189,7 +199,7 @@
 
 **条目备注**
 
-- **`kimi-k3`**：Kimi K3 档位：Low / High / Max(默认 Max)，走顶层 reasoning_effort；始终推理、勿传 thinking 对象。原生视觉理解，1M 上下文（最大输出官方未单独列，不提供）。
+- **`kimi-k3`**：Kimi K3 / K3.1 Pro 档位：Low / High / Max(默认 Max)，走顶层 reasoning_effort；始终推理、勿传 thinking 对象。原生视觉理解，1M 上下文（最大输出官方未单独列，不提供）。
 - **`kimi-k2-vision`**：Kimi K2.5/K2.6 视觉代：thinking.type 开关（默认开、可关），开=High；带视觉，256K。K2.7 Code 始终思考，见单独条目。
 - **`kimi-k27-code`**：Kimi K2.7 Code（含高速版）：始终思考——thinking.type 仅接受 enabled（传 disabled 报错），无 Off 档；带视觉，256K。
 - **`kimi-moonshot-v1-vision`**：Moonshot V1 视觉旧代（8k/32k/128k 各一）：无思考控件（生成模型）、支持图片输入；该线已停止对新用户开放（2026-08-31 全量下线，网关残留仍可命中）。
@@ -237,11 +247,13 @@
 
 | 模型 / 匹配写法 | 档位 → wire 拼写 | 默认档 | 图片 | 容量（上下文 / 最大输出） | 兼容开关 |
 |---|---|---|---|---|---|
+| minimax-m3-1-flash<br>`minimax-m3.1-flash` | low → low · medium → medium · high → high · xhigh → xhigh · max → max | — | ✅ | 1,000,000 / 524,288 | thinkingFormat: openai；supportsReasoningEffort: ✓ |
 | minimax-m3<br>`minimax-m3` | off →（不发送） · high → high | — | ✅ | 1,048,576 / — | thinkingFormat: deepseek |
 
 **条目备注**
 
-- **`minimax-m3`**：MiniMax-M3：官方 thinking 参数 enabled/adaptive/disabled（无 effort 档），开=High、关=disabled；原生多模态（图/视频，核心词表仅含图），1M 上下文。
+- **`minimax-m3-1-flash`**：MiniMax-M3.1-Flash：档位 Low / Medium / High / XHigh / Max（思考不可关闭）；原生多模态（带图输入），1M 上下文 / 512K 最大输出。
+- **`minimax-m3`**：MiniMax-M3：官方 thinking 参数 enabled/adaptive/disabled（无 effort 档），开=High、关=disabled；原生多模态（图/视频，核心词表仅含图），1M 上下文。M3.1-Flash 见上方独立条目。
 
 ## Xiaomi MiMo
 

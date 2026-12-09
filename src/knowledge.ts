@@ -149,6 +149,11 @@ export interface EndpointFacts {
   /** The listing field that produced the reasoning signal, null when none did. */
   source: string | null
   /**
+   * Explicit reasoning levels disclosed by the endpoint listing (e.g.
+   * `['low', 'medium', 'high', 'xhigh']`), when the listing carried one.
+   */
+  reasoningLevels?: readonly string[]
+  /**
    * The listing's input-modality disclosure, normalized to lowercase strings,
    * when the listing named such a field at all. Present-but-empty means the
    * field existed with no usable members; absent means the listing never
@@ -489,10 +494,22 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     note: 'GPT-OSS 开源权重（Ollama/vLLM 常见）：reasoning effort Low / Medium / High，纯文本，131K 上下文 / 131K 输出。2026-09 复核：官方模型页现在写 Chat Completions = Not supported、无图片输入（默认 Low 来自官方 CLI，不是 API 页），因此这里不再声明 Off。',
   },
   {
+    id: 'openai-gpt-6-1-terra',
+    // Strictly longer than 'gpt-6-1' / 'gpt-6': Terra keeps `none` (unlike
+    // Astra and Sol which reject `none`).
+    patterns: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6-sol'],
+    efforts: { off: 'none', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 1_050_000,
+    maxTokens: 128_000,
+    note: 'GPT-6 Luna / Sol 与 GPT-6.1 Terra 档位：None / Low / Medium / High / XHigh / Max，带图输入、128K 输出。GPT-6 Astra / 6.1 Sol / 6.2 Astra 不支持 None 档（见 openai-gpt-6-astra）。',
+  },
+  {
     id: 'openai-gpt-6-astra',
-    // Longest-pattern-wins keeps this ahead of the 5.x entries; 'astra' is the
-    // only stable token an aggregator is likely to expose.
-    patterns: ['gpt-6-astra', 'gpt-6'],
+    // Longest-pattern-wins keeps this ahead of the 5.x entries; 'gpt-6' also
+    // catches gpt-6.1-sol / gpt-6.2-astra which share the no-none ladder.
+    patterns: ['gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2', 'gpt-6.1', 'gpt-6'],
     // Official reasoning guide: none returns HTTP 400 on this model, and the
     // model page lists low/medium/high/xhigh/max. Official docs publish no
     // default effort for it, so none is recorded rather than guessed.
@@ -501,7 +518,7 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     input: ['text', 'image'],
     contextWindow: 1_050_000,
     maxTokens: 128_000,
-    note: 'GPT-6 Astra 档位：Low / Medium / High / XHigh / Max——**没有 None 档**（官方原文：设为 none 返回 HTTP 400），因此本条目不声明 Off。带图输入，1,050,000 上下文 / 128,000 输出；AI 官方默认档位未公布，故不填。工具调用需走 Responses API。',
+    note: 'GPT-6 Astra / GPT-6.1 Sol / GPT-6.2 Astra 档位：Low / Medium / High / XHigh / Max——**没有 None 档**（官方原文：设为 none 返回 HTTP 400），因此本条目不声明 Off。带图输入，1,050,000 上下文 / 128,000 输出；官方默认档位未公布，故不填。工具调用需走 Responses API。',
   },
   {
     id: 'openai-gpt-5-6-cyber',
@@ -580,12 +597,13 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
   },
   {
     id: 'anthropic-claude-5',
-    // Claude 5th generation (fable/mythos/opus-5/sonnet-5, 2026): adaptive
-    // thinking with an effort ladder that adds xhigh and max; the fable and
-    // mythos entries think always-on, so no off level. Mythos Preview is
-    // split into its own entry: it takes max but NOT xhigh (official effort
-    // matrix), so the shared ladder's xhigh would be a 400.
-    patterns: ['claude-fable-5', 'claude-mythos-5', 'claude-opus-5', 'claude-sonnet-5'],
+    // Claude 5th generation (fable/mythos/opus-5/sonnet-5/haiku-5, 2026):
+    // adaptive thinking with an effort ladder that adds xhigh and max; the
+    // 5.x line (including fable-5-2, opus-5-5, sonnet-5-5, haiku-5-5) shares
+    // this five-step ladder. Mythos Preview is split into its own entry: it
+    // takes max but NOT xhigh (official effort matrix), so the shared ladder's
+    // xhigh would be a 400.
+    patterns: ['claude-fable-5', 'claude-mythos-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5'],
     // Ladder per the official effort matrix (platform.claude.com
     // docs/build-with-claude/effort). NOTE: Anthropic's own OpenAI-SDK
     // compatibility layer IGNORES reasoning_effort (thinking is driven by
@@ -603,7 +621,7 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     input: ['text', 'image'],
     contextWindow: 1_000_000,
     maxTokens: 128_000,
-    note: 'Claude 5 代（Fable 5 / Mythos 5 / Opus 5 / Sonnet 5）档位：Low / Medium / High(默认) / XHigh / Max；Fable 5.1 与 Mythos 5.1 见单独条目，Mythos Preview 仅至 Max。1M 上下文 / 128K 输出（Batch 300K）。官方支持 PDF 输入。注意：Anthropic 官方 OpenAI 兼容层会忽略 effort 参数，声明在第三方网关映射时生效。',
+    note: 'Claude 5 代（Fable 5/5.2、Mythos 5、Opus 5/5.5、Sonnet 5/5.5、Haiku 5.5）档位：Low / Medium / High(默认) / XHigh / Max；Fable 5.1 与 Mythos 5.1 见单独条目，Mythos Preview 仅至 Max。1M 上下文 / 128K 输出（Batch 300K）。官方支持 PDF 输入。注意：Anthropic 官方 OpenAI 兼容层会忽略 effort 参数，声明在第三方网关映射时生效。',
   },
   {
     id: 'anthropic-claude-5-1',
@@ -701,6 +719,45 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     note: 'Claude 3.x 与 Sonnet 4.5 / Haiku 4.5：官方 effort 参数不支持（仅 Fable/Mythos 5、Opus 5/4.6-4.8、Sonnet 5/4.6、Opus 4.5 支持），思考由 thinking.type 控制——勿勾思考档。参考容量 200K / 64K（Haiku 3.5 为纯文本，按需取消图片）。',
   },
   {
+    id: 'google-gemini-4-xhigh',
+    // Gemini 4 Neon / Hydrogen add `xhigh` on top of the low/medium/high
+    // thinkingLevel ladder. Longer patterns beat the generic `google-gemini`
+    // entry below, while `gemini-4-argon` stays on low/medium/high (no xhigh).
+    // On `google-generative-ai` / `google-vertex`, the host's Google thinking
+    // bridge forwards `xhigh` to `thinkingConfig.thinkingLevel: "XHIGH"` even
+    // when the running pi-ai build clamps native Google levels at `high`.
+    patterns: ['gemini-4-neon', 'gemini-4-hydrogen'],
+    efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+    note: 'Gemini 4 Neon / Hydrogen 档位：Low / Medium / High / XHigh（思考不可关闭）。支持图文音视频与 PDF 输入（核心词表含图片）。经原生 Google 协议（google-generative-ai）发送 XHigh 时，本插件宿主桥接会自动将 thinkingLevel 透传为 XHIGH。',
+  },
+  {
+    id: 'google-gemini-4-argon',
+    // Gemini 4 Argon (in pi-ai catalog): low/medium/high only, 32K max output.
+    patterns: ['gemini-4-argon'],
+    efforts: { low: 'low', medium: 'medium', high: 'high' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 1_048_576,
+    maxTokens: 32_768,
+    note: 'Gemini 4 Argon 档位：Low / Medium / High（无 XHigh，思考不可关闭）；1M 上下文 / 32K 最大输出，带图输入。',
+  },
+  {
+    id: 'google-gemma-4',
+    // Hosted Gemma 4 models (gemma-4-26b-a4b-it / gemma-4-31b-it) expose
+    // minimal/high thinking levels on Google Generative AI.
+    patterns: ['gemma-4', 'gemma4'],
+    efforts: { minimal: 'minimal', high: 'high' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 262_144,
+    maxTokens: 32_768,
+    note: 'Google Gemma 4（如 gemma-4-26b-a4b-it / gemma-4-31b-it）：官方 thinkingLevel 档位 Minimal / High；256K 上下文 / 32K 输出，带图输入。',
+  },
+  {
     id: 'google-gemini',
     patterns: ['gemini'],
     // Gemini over the OpenAI-compat layer maps reasoning_effort per family
@@ -715,7 +772,7 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     input: ['text', 'image'],
     contextWindow: 1_048_576,
     maxTokens: 65_536,
-    note: 'Gemini 通用安全档：Low / Medium / High（官方 OpenAI 兼容映射表另收 minimal：2.5 系映射为 1,024 预算、3.1 Flash-Lite/3 Flash 原生 minimal、3.1 Pro 落 low）。none 仅能关 2.5 非 Pro；2.5 Pro 与 3 代不可关；各型默认不一（flash-lite 默认关）。官方另收音频/视频/PDF。',
+    note: 'Gemini 通用安全档：Low / Medium / High（官方 OpenAI 兼容映射表另收 minimal：2.5 系映射为 1,024 预算、3.1 Flash-Lite/3 Flash 原生 minimal、3.1 Pro 落 low）。none 仅能关 2.5 非 Pro；2.5 Pro 与 3 代不可关；各型默认不一（flash-lite 默认关）。Gemini 4 Neon / Hydrogen 见上方独立条目（含 XHigh）。官方另收音频/视频/PDF。',
   },
   {
     id: 'xai-grok-4-7',
@@ -813,25 +870,38 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     note: 'Magistral 原生思考线（无 effort 参数，为 prompt_mode 语义），官方已于 2026-07-28 声明弃用、逐步撤出；现役推理走 mistral-small-2603 / mistral-medium-3-5 的 reasoning_effort（见下条）。',
   },
   {
+    id: 'mistral-large-4',
+    // Mistral Large 4 (mistral-large-4 / mistral-large-4-0-8 in pi-ai):
+    // low / medium / high reasoning ladder, always-on thinking, 1M context /
+    // 256K max output, multimodal.
+    patterns: ['mistral-large-4'],
+    efforts: { low: 'low', medium: 'medium', high: 'high' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 1_048_576,
+    maxTokens: 262_144,
+    note: 'Mistral Large 4（含 mistral-large-4-0-8）：档位 Low / Medium / High（无 Off），带图输入，1M 上下文 / 256K 最大输出。',
+  },
+  {
     id: 'mistral-medium-3',
     // Official reasoning page + mistral-common request.py (the first-party
     // protocol enum) name the reasoning_effort models: values are exactly
     // none/high. The API ids today are mistral-medium-3-5 (Medium 3.5's
-    // model page names the dotted spelling too) and mistral-small-2603
-    // (Mistral Small 4); mistral-small-latest is its alias. The dated
-    // "small-2506" builds are retiring and are NOT matched; the bare
-    // 'mistral-medium-3' stem was dropped so the 3.1 generation (no
-    // reasoning_effort) does not get the ladder.
-    // Normalization folds '.' and '-' to the same space, so the one dotted
-    // spelling also keys the API id (mistral-medium-3-5).
-    patterns: ['mistral-medium-3.5', 'mistral-small-latest', 'mistral-small-2603'],
+    // model page names the dotted spelling too), mistral-medium-2604,
+    // mistral-medium-latest, and mistral-small-2603 (Mistral Small 4);
+    // mistral-small-latest is its alias. The dated "small-2506" builds are
+    // retiring and are NOT matched; the bare 'mistral-medium-3' stem was
+    // dropped so the 3.1 generation (no reasoning_effort) does not get the
+    // ladder. Normalization folds '.' and '-' to the same space, so the one
+    // dotted spelling also keys the API id (mistral-medium-3-5).
+    patterns: ['mistral-medium-3.5', 'mistral-medium-2604', 'mistral-medium-latest', 'mistral-small-latest', 'mistral-small-2603'],
     efforts: { off: 'none', high: 'high' },
     // mistral-common's ModelSettings defaults reasoning_effort to None --
     // the endpoint's no-parameter behaviour IS the none/off level.
     defaultEffort: 'off',
     compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
     input: ['text', 'image'],
-    note: 'Mistral 现役推理档：None / High——官方 reasoning_effort 枚举（mistral-common 协议库）即 none/high；mistral-small-2603（Small 4）与 mistral-medium-3-5 经它控制，Medium 3.5 带视觉。容量未在官方目录页单列，不提供。',
+    note: 'Mistral 现役推理档：None / High——官方 reasoning_effort 枚举（mistral-common 协议库）即 none/high；mistral-small-2603（Small 4）与 mistral-medium-3-5 / 2604 经它控制，Medium 3.5 带视觉。容量未在官方目录页单列，不提供。',
   },
   {
     id: 'qwen-vision',
@@ -1003,15 +1073,16 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
   },
   {
     id: 'kimi-k3',
-    patterns: ['kimi-k3'],
-    // kimi-k3: top-level reasoning_effort low/high/max (default max),
-    // always thinking -- the thinking object must not be sent at all.
+    patterns: ['kimi-k3', 'k3.1-pro'],
+    // kimi-k3 / kimi-k3.1-pro (and kimi-coding's k3.1-pro): top-level
+    // reasoning_effort low/high/max (default max), always thinking -- the
+    // thinking object must not be sent at all.
     efforts: { low: 'low', high: 'high', max: 'max' },
     defaultEffort: 'max',
     compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
     input: ['text', 'image'],
     contextWindow: 1_048_576,
-    note: 'Kimi K3 档位：Low / High / Max(默认 Max)，走顶层 reasoning_effort；始终推理、勿传 thinking 对象。原生视觉理解，1M 上下文（最大输出官方未单独列，不提供）。',
+    note: 'Kimi K3 / K3.1 Pro 档位：Low / High / Max(默认 Max)，走顶层 reasoning_effort；始终推理、勿传 thinking 对象。原生视觉理解，1M 上下文（最大输出官方未单独列，不提供）。',
   },
   {
     id: 'kimi-k2-vision',
@@ -1155,6 +1226,19 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     note: '豆包档位：Off / Low / Medium / High——effort 阶梯仍是社区证据、官方 Ark 文档明列的为 thinking.type 开关（2026-08-24 复核仍未见到 effort 官方明文）。seed 代收图（1.5-pro 例外）。',
   },
   {
+    id: 'minimax-m3-1-flash',
+    // Strictly longer than 'minimax-m3': MiniMax-M3.1-Flash carries the full
+    // five-step ladder low/medium/high/xhigh/max (always-on thinking, 1M
+    // context / 512K max output, multimodal).
+    patterns: ['minimax-m3.1-flash'],
+    efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+    compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    input: ['text', 'image'],
+    contextWindow: 1_000_000,
+    maxTokens: 524_288,
+    note: 'MiniMax-M3.1-Flash：档位 Low / Medium / High / XHigh / Max（思考不可关闭）；原生多模态（带图输入），1M 上下文 / 512K 最大输出。',
+  },
+  {
     id: 'minimax-m3',
     // Official M3 README: a thinking parameter with enabled / adaptive /
     // disabled -- NO reasoning_effort ladder. That is exactly the
@@ -1165,7 +1249,7 @@ export const KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     compat: { thinkingFormat: 'deepseek' },
     input: ['text', 'image'],
     contextWindow: 1_048_576,
-    note: 'MiniMax-M3：官方 thinking 参数 enabled/adaptive/disabled（无 effort 档），开=High、关=disabled；原生多模态（图/视频，核心词表仅含图），1M 上下文。',
+    note: 'MiniMax-M3：官方 thinking 参数 enabled/adaptive/disabled（无 effort 档），开=High、关=disabled；原生多模态（图/视频，核心词表仅含图），1M 上下文。M3.1-Flash 见上方独立条目。',
   },
   {
     id: 'mimo-v2-6',
@@ -1231,11 +1315,12 @@ export const GENERIC_OPENAI_EFFORTS: ReasoningEfforts = {
 }
 
 /**
- * Level sets keyed by pi-ai's REAL wire protocols -- the only values a
- * route's 'api' may take are 'openai-completions' | 'openai-responses' |
- * 'anthropic-messages' (llm-pi-ai provider.ts PROTOCOLS) -- plus the
- * 'deepseek' URL dialect for routes that name no api but point at DeepSeek's
- * own endpoint, which takes its native off/high/max ladder.
+ * Level sets keyed by pi-ai's REAL wire protocols -- the values a route's
+ * 'api' may take are 'openai-completions' | 'openai-responses' |
+ * 'anthropic-messages' | 'google-generative-ai' (llm-pi-ai provider.ts
+ * PROTOCOLS) -- plus the 'deepseek' URL dialect for routes that name no api
+ * but point at DeepSeek's own endpoint, which takes its native off/high/max
+ * ladder.
  *
  * 'off: null' is only offered where a no-thinking mode is plausible; the
  * conservative choice elsewhere is to omit it so the picker never promises an
@@ -1246,6 +1331,7 @@ export const PROTOCOL_INFERENCE: Readonly<Record<string, ReasoningEfforts>> = {
   'openai-completions': GENERIC_OPENAI_EFFORTS,
   'openai-responses': GENERIC_OPENAI_EFFORTS,
   'anthropic-messages': GENERIC_OPENAI_EFFORTS,
+  'google-generative-ai': { low: 'low', medium: 'medium', high: 'high' },
   // The live V4 contract: low/high/max (+ thinking toggle for off, spelled
   // 'none' so an off selection also maps to the official Responses-API value
   // reasoning.effort: none).
@@ -1526,6 +1612,37 @@ function withRolePin(
   return { ...compat, supportsDeveloperRole: false }
 }
 
+/**
+ * Convert an endpoint's explicit reasoning level list into a valid
+ * `ReasoningEfforts` ladder, filtering to pi-ai's canonical vocabulary
+ * (`off`/`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Returns
+ * `undefined` when the list contains no thinking level beyond `off`.
+ */
+function effortsFromEndpointLevels(levels: readonly string[] | undefined): ReasoningEfforts | undefined {
+  if (levels === undefined || levels.length === 0) return undefined
+  const out: ReasoningEfforts = {}
+  let hasThinking = false
+  for (const raw of levels) {
+    const token = raw.trim().toLowerCase()
+    if (token === 'none') {
+      out.off = 'none'
+    } else if (token === 'off') {
+      if (out.off === undefined) out.off = null
+    } else if (
+      token === 'minimal'
+      || token === 'low'
+      || token === 'medium'
+      || token === 'high'
+      || token === 'xhigh'
+      || token === 'max'
+    ) {
+      out[token] = token
+      hasThinking = true
+    }
+  }
+  return hasThinking ? out : undefined
+}
+
 /** Conservative ladder offered when the endpoint confirms reasoning but nothing names the levels. */
 const ENDPOINT_CONFIRMED_LADDER: ReasoningEfforts = { off: null, low: 'low', medium: 'medium', high: 'high' }
 
@@ -1657,15 +1774,30 @@ export function suggestEfforts(
     }
   }
 
+  const listedEfforts = effortsFromEndpointLevels(endpoint?.reasoningLevels)
+
   if (entry !== undefined) {
     const compat = withRolePin(compatForRoute(entry, route), route, entry.efforts !== false)
+    // When the endpoint explicitly publishes a concrete reasoning_levels list
+    // for this model (e.g. a gateway exposing a newer variant whose supported
+    // levels include `xhigh` or restrict `max`), preserve the curated wire
+    // spellings where known and otherwise adopt the endpoint's exact level set.
+    let resolvedEfforts: ReasoningEfforts | false = entry.efforts
+    if (listedEfforts !== undefined && entry.efforts !== false) {
+      const merged: ReasoningEfforts = {}
+      for (const level of THINKING_LEVELS) {
+        if (listedEfforts[level] === undefined) continue
+        merged[level] = entry.efforts[level] !== undefined ? entry.efforts[level] : listedEfforts[level]
+      }
+      resolvedEfforts = merged
+    }
     return {
-      efforts: entry.efforts,
+      efforts: resolvedEfforts,
       // The vendor default rides along only when the suggested ladder
       // actually carries it (a declaration may deliberately drop a level).
-      ...(entry.efforts !== false
+      ...(resolvedEfforts !== false
         && entry.defaultEffort !== undefined
-        && entry.efforts[entry.defaultEffort] !== undefined
+        && resolvedEfforts[entry.defaultEffort] !== undefined
         ? { defaultEffort: entry.defaultEffort }
         : {}),
       ...(compat === undefined ? {} : { compat }),
@@ -1681,9 +1813,9 @@ export function suggestEfforts(
     }
   }
 
-  // L2 missed: the ladder comes from protocol inference. An explicit endpoint
-  // "reasons" upgrades confidence to medium -- support is confirmed, but the
-  // level set and spellings are inferred, so the user should double-check.
+  // L2 missed: the ladder comes from the endpoint's explicit level list (when
+  // present) or protocol inference. An explicit endpoint "reasons" upgrades
+  // confidence to medium (high when concrete levels were disclosed).
   const protocol = inferProtocol(route)
   const efforts = PROTOCOL_INFERENCE[protocol] ?? GENERIC_FALLBACK
   const compatBase: CompatSuggestion | undefined = normalize(route.api) === COMPAT_CAPABLE_PROTOCOL
@@ -1693,6 +1825,18 @@ export function suggestEfforts(
     ? { ...compatBase, thinkingTokenBudgetField: 'thinking_token_budget' as const }
     : compatBase
   const compat = withRolePin(compatWithBudget, route, true)
+  if (listedEfforts !== undefined) {
+    return {
+      efforts: listedEfforts,
+      ...(listedEfforts['medium'] !== undefined ? { defaultEffort: 'medium' as const } : {}),
+      ...(compat === undefined ? {} : { compat }),
+      matched: false,
+      source: 'endpoint:' + (endpoint?.source ?? 'reasoning_levels'),
+      confidence: 'high',
+      ...endpointPart,
+      ...modalityParts,
+    }
+  }
   if (endpoint?.reasoning === true) {
     return {
       efforts: { ...ENDPOINT_CONFIRMED_LADDER },

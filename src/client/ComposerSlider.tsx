@@ -30,13 +30,13 @@ import type {
   ModelDirectoryStateLike,
 } from './types.js'
 
-/** Advertised levels; one real level plus the provider-controlled stop is selectable. */
+/** Whether the model exposes at least two effort levels (a slider is meaningful only then). */
 export function sliderLevels(state: ModelDirectoryStateLike): readonly EffortLevelLike[] {
   if (state.current === null) return []
   const group = state.groups.find(candidate => candidate.id === state.current?.provider)
   const model = group?.models.find(candidate => candidate.id === state.current?.model)
   const efforts = model?.reasoning?.efforts
-  return efforts ?? []
+  return efforts !== undefined && efforts.length >= 2 ? efforts : []
 }
 
 /** The current model of a directory snapshot. */
@@ -45,16 +45,25 @@ export function currentModelOf(state: ModelDirectoryStateLike): DirectoryCurrent
 }
 
 /**
- * Slider position (not an index into the advertised levels): 0 is the
- * separate provider-controlled stop, positions 1..N are explicit choices.
- * An adapter default describes policy; it is not a session selection.
+ * Level index the slider should rest at: the session's current effort when the
+ * model still offers it, else `medium` when offered, else the adapter default,
+ * else the middle level.
  */
 export function effectiveEffortIndex(
   levels: readonly EffortLevelLike[],
   state: ModelDirectoryStateLike,
 ): number {
   const model = currentModelOf(state)
-  return levels.findIndex(level => level.id === model?.reasoningEffort) + 1
+  const current = levels.findIndex(level => level.id === model?.reasoningEffort)
+  if (current >= 0) return current
+  const medium = levels.findIndex(level => level.id === 'medium')
+  if (medium >= 0) return medium
+  const group = state.groups.find(candidate => candidate.id === model?.provider)
+  const fallback = group?.models.find(candidate => candidate.id === model?.model)
+    ?.reasoning?.defaultEffort
+  const at = fallback === undefined ? -1 : levels.findIndex(level => level.id === fallback)
+  if (at >= 0) return at
+  return Math.floor((levels.length - 1) / 2)
 }
 
 // The visual thumb has a 28px diameter. Map both hit-testing and CSS stops
@@ -221,9 +230,9 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   const globalPointerMoveRef = useRef<((event: PointerEvent) => void) | null>(null)
   const globalPointerEndRef = useRef<((event: PointerEvent) => void) | null>(null)
   const globalPointerCancelRef = useRef<((event: PointerEvent) => void) | null>(null)
-  const radiationRef = useRef<RadiationState>({ progress: 0, dragging: false })
+  const radiationRef = useRef<RadiationState>({ progress: 0.5, dragging: false })
   const redrawRef = useRef<(() => void) | null>(null)
-  const available = state.current !== null && levels.length > 0
+  const available = state.current !== null && levels.length >= 2
   const busy = committing || state.status === 'selecting'
   const error = localError ?? state.error
 
@@ -249,7 +258,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
 
   useEffect(() => {
     previewRef.current = preview
-    radiationRef.current.progress = levels.length > 0 ? preview / levels.length : 0
+    radiationRef.current.progress = levels.length >= 2 ? preview / (levels.length - 1) : 0.5
     redrawRef.current?.()
   }, [preview, levels.length])
 
@@ -322,8 +331,8 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     }
   }, [])
 
-  /** Snap to the provider-controlled stop (0) or one of the N real levels. */
-  const snapIndex = (value: number): number => Math.max(0, Math.min(levels.length, Math.round(value)))
+  /** Snap pointer/range coordinates to the advertised discrete effort stops. */
+  const snapIndex = (value: number): number => Math.max(0, Math.min(levels.length - 1, Math.round(value)))
 
   const rollback = (): void => {
     pointerActiveRef.current = false
@@ -358,17 +367,18 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     // and the official entry re-runs that load on every menu open anyway, so
     // the levels this slider rendered are already the fresh ones.
     const index = snapIndex(raw)
-    const next = levels[index - 1]?.id
+    const next = levels[index]?.id
     previewRef.current = index
     setDraft(index)
 
     try {
+      if (next === undefined) throw new Error(t('sliderNoLevels'))
       const current = state.current
       if (current === null) throw new Error(t('sliderNoCurrent'))
       const outcome = await directory.select({
         provider: current.provider,
         model: current.model,
-        ...(next === undefined ? {} : { reasoningEffort: next }),
+        reasoningEffort: next,
       })
       // Kernels through 0.1.6-alpha.1 reject by throwing; 0.1.6-alpha.2
       // resolves the refusal result instead. Normalizing it into a throw keeps
@@ -378,8 +388,6 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     } catch (cause) {
       setLocalError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      // Reveal the durable selection, even if the host normalized the pick or
-      // refused a clear. Never treat missing effort as an accepted real level.
       setDraft(null)
       committingRef.current = false
       setCommitting(false)
@@ -390,8 +398,8 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   const rawFromPointer = (input: HTMLInputElement, clientX: number): number => {
     const bounds = input.getBoundingClientRect()
     const travel = bounds.width - 2 * THUMB_RADIUS
-    if (travel <= 0 || levels.length === 0) return previewRef.current
-    return (clientX - bounds.left - THUMB_RADIUS) / travel * levels.length
+    if (travel <= 0 || levels.length < 2) return previewRef.current
+    return (clientX - bounds.left - THUMB_RADIUS) / travel * (levels.length - 1)
   }
 
   const showPointerPreview = (raw: number): void => {
@@ -459,7 +467,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   }, [])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-    const max = levels.length
+    const max = levels.length - 1
     const current = snapIndex(Number(event.currentTarget.value))
     let target: number | undefined
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown' || event.key === 'PageDown') {
@@ -492,7 +500,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   // preview so the row names the level the thumb is on while dragging — once
   // the commit settles the preview rests on the store's value again.
   const modelLabel = model?.name ?? (current === null ? t('triggerFallback') : current.model)
-  const effortLabel = levels[preview - 1]?.name ?? t('effortUnspecified')
+  const effortLabel = levels[Math.max(0, Math.min(levels.length - 1, Math.round(preview)))]?.name ?? t('effortDefault')
 
   if (!available) {
     return createElement('div', { className: 'bre-slider-body' },
@@ -517,12 +525,12 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
     )
   }
 
-  const count = levels.length + 1
-  const isTop = preview === levels.length
+  const count = levels.length
+  const isTop = preview === count - 1
+  const fraction = preview / (count - 1)
   const style = {
-    '--bre-progress': `${preview / levels.length * 100}%`,
-    '--bre-thumb-position': trackPosition(preview / levels.length),
-    '--bre-provider-boundary': trackPosition(0.5 / levels.length),
+    '--bre-progress': `${fraction * 100}%`,
+    '--bre-thumb-position': trackPosition(fraction),
   } as CSSProperties
   const title = error === null
     ? t('sliderEffortTitle', { name: effortLabel })
@@ -546,7 +554,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
         { className: 'bre-effort' + (dragging ? ' is-dragging' : '') + (busy ? ' is-busy' : '') + (error === null ? '' : ' is-error'), title },
         createElement(
           'div',
-          { className: 'bre-effort-slider', 'data-top': isTop ? 'true' : undefined, 'data-unspecified': preview === 0 ? 'true' : undefined, style },
+          { className: 'bre-effort-slider', 'data-top': isTop ? 'true' : undefined, style },
           createElement('div', { className: 'bre-effort-track', 'aria-hidden': true }),
           createElement('div', { className: 'bre-effort-fx', 'aria-hidden': true },
             createElement('canvas', { ref: canvasRef, className: 'bre-effort-canvas' }),

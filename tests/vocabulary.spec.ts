@@ -62,7 +62,12 @@ const PI_AI_THINKING_FORMATS = [
 ] as const
 
 /** The only protocols a route's `api` may name (provider.ts PROTOCOLS). */
-const PI_AI_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
+const PI_AI_PROTOCOLS = [
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages',
+  'google-generative-ai',
+] as const
 
 /** Fields each protocol's compat gate OFFERS to a model-level switch. */
 const COMPAT_GATES: Readonly<Record<(typeof PI_AI_PROTOCOLS)[number], readonly string[]>> = {
@@ -79,6 +84,7 @@ const COMPAT_GATES: Readonly<Record<(typeof PI_AI_PROTOCOLS)[number], readonly s
     'supportsEagerToolInputStreaming', 'supportsLongCacheRetention', 'supportsCacheControlOnTools',
     'supportsTemperature', 'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools',
   ],
+  'google-generative-ai': [],
 }
 
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const

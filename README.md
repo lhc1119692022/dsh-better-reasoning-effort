@@ -12,7 +12,7 @@ In DSH, open **Plugins → Add plugin** and enter the package name:
 @lhc1119692022/dsh-better-reasoning-effort
 ```
 
-Add `@0.5.5` to the name to pin that version. The plugin installs from the public npm registry.
+Add `@0.6.0` to the name to pin that version. The plugin installs from the public npm registry.
 
 ### Install from source
 
@@ -30,7 +30,7 @@ The install step builds the plugin via its `prepare` script. In the DSH profile 
 
 1. On **Models**, edit the provider and expand the model row. Set the default reasoning level and check which levels and input types the endpoint accepts. Use the native DSH controls when they are available.
 2. Choose **Auto-adapt** for suggestions from the [model reference](docs/supported-models.md), then review them against your gateway. Press the provider card’s **Save** to apply edits; **Cancel** discards them.
-3. Open the model menu in the composer to adjust the effort for the current conversation. The leftmost stop, **Unspecified · Use provider default**, clears the conversation’s effort selection. It is neither Off nor the lowest level; the model’s supported levels start to its right. Provider request headers are edited on the provider card; their values can be stored in plain text even when masked in the UI.
+3. Open the model menu in the composer to adjust the effort for the current conversation. Before you pick a level, an unspecified slot defaults to **Medium** (when the model supports it). Provider request headers are edited on the provider card; their values can be stored in plain text even when masked in the UI.
 
 ## GPT speed modes
 

@@ -76,3 +76,13 @@ describe('composeProbeHeaders (Anthropic Messages)', () => {
     expect(composeProbeHeaders({ authorization: 'Bearer from-profile' }, 'sk-ant-test', 'anthropic-messages')['authorization']).toBe('Bearer from-profile')
   })
 })
+
+describe('composeProbeHeaders (Google Generative AI)', () => {
+  it('answers through x-goog-api-key and never a Bearer', () => {
+    expect(composeProbeHeaders(undefined, 'AIza-test', 'google-generative-ai')).toEqual({
+      accept: 'application/json',
+      'x-goog-api-key': 'AIza-test',
+    })
+    expect(composeProbeHeaders(undefined, 'AIza-test', 'google-generative-ai')['authorization']).toBeUndefined()
+  })
+})

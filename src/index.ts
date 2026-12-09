@@ -35,6 +35,7 @@ import { detectHeaderConflicts, type HeaderConflictReport } from './headers-conf
 // never produce two different documents.
 import { buildAutofillPatch, stripNewCompatKeysDeep } from './autofill.js'
 import { createFastController } from './fast-mode/controller.js'
+import { attachGoogleThinkingBridges, type GoogleThinkingBridge } from './google-thinking-bridge.js'
 
 /** Re-exported so the package entry keeps naming the patch builder. */
 export { buildAutofillPatch }
@@ -223,8 +224,8 @@ function displayUrl(raw: string): string {
 
 /**
  * Probe-listing URL, mirroring the harness's own model discovery:
- * OpenAI-compatible protocols list at
- * `{baseURL}/models`; Anthropic Messages uses its native route at
+ * OpenAI-compatible protocols list at `{baseURL}/models`; Gemini lists at
+ * `{baseURL}/models?pageSize=1000`; Anthropic Messages uses its native route at
  * `{root}/v1/models?limit=1000`, where the root is the base without trailing
  * slashes and without one trailing `/v1` segment (gateway documentation
  * publishes both spellings of the same root). Only this listing URL
@@ -232,6 +233,7 @@ function displayUrl(raw: string): string {
  */
 function probeListingUrl(baseURL: string, api: string): string {
   const base = baseURL.replace(/\/+$/, '')
+  if (api === 'google-generative-ai') return `${base}/models?pageSize=${String(GEMINI_MODEL_LIMIT)}`
   if (api !== 'anthropic-messages') return `${base}/models`
   const root = base.endsWith('/v1') ? base.slice(0, -3) : base
   return `${root}/v1/models?limit=${String(ANTHROPIC_MODEL_LIMIT)}`
@@ -240,6 +242,7 @@ function probeListingUrl(baseURL: string, api: string): string {
 /** Protocols whose model listing this module can read (the harness discovery set). */
 const LISTABLE_PROTOCOLS: ReadonlySet<string> = new Set([
   'anthropic-messages',
+  'google-generative-ai',
   'openai-completions',
   'openai-responses',
 ])
@@ -249,6 +252,9 @@ const ANTHROPIC_VERSION = '2023-06-01'
 
 /** Largest model-list page accepted by Anthropic's public endpoint. */
 const ANTHROPIC_MODEL_LIMIT = 1000
+
+/** Largest model-list page accepted by the Gemini API. */
+const GEMINI_MODEL_LIMIT = 1000
 
 /**
  * Compose the raw-models probe request's headers, mirroring the discipline of
@@ -288,6 +294,8 @@ export function composeProbeHeaders(
   if (api === 'anthropic-messages') {
     headers.set('anthropic-version', ANTHROPIC_VERSION)
     if (apiKey !== undefined) headers.set('x-api-key', apiKey)
+  } else if (api === 'google-generative-ai') {
+    if (apiKey !== undefined) headers.set('x-goog-api-key', apiKey)
   } else if (apiKey !== undefined) {
     headers.set('authorization', `Bearer ${apiKey}`)
   }
@@ -345,11 +353,31 @@ const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
  * only object-valued map entries are models, and entries without a usable id
  * are dropped. Returns undefined when the listing names neither shape.
  */
-function listingEntries(body: unknown): Record<string, unknown>[] | undefined {
+function listingEntries(body: unknown, api?: string): Record<string, unknown>[] | undefined {
   const listing = isRecord(body) ? body : {}
   const data = listing['data']
   if (Array.isArray(data)) return data.filter(isRecord)
   const models = listing['models']
+  if (api === 'google-generative-ai' && Array.isArray(models)) {
+    return models
+      .filter(isRecord)
+      .map((entry) => {
+        const rawName = typeof entry['name'] === 'string' ? entry['name'] : ''
+        const ownId = typeof entry['id'] === 'string' && entry['id'].length > 0
+          ? entry['id']
+          : rawName.replace(/^models\//, '')
+        const inputTokenLimit = entry['inputTokenLimit']
+        return {
+          ...entry,
+          id: ownId,
+          ...(typeof inputTokenLimit === 'number' && Number.isFinite(inputTokenLimit) && inputTokenLimit > 0
+            && entry['context_length'] === undefined
+            ? { context_length: inputTokenLimit }
+            : {}),
+        }
+      })
+      .filter(entry => typeof entry['id'] === 'string' && entry['id'].length > 0)
+  }
   if (isRecord(models)) {
     return Object.entries(models)
       .filter(([, raw]) => isRecord(raw))
@@ -616,6 +644,51 @@ export function apply(ctx: Context, config: Config = {}): void {
   )
   ctx.effect(() => () => { fastController.dispose() }, 'dsh-better-reasoning-effort: Fast bridge')
 
+  // Google extended thinkingLevel bridge: lets `google-generative-ai` and
+  // `google-vertex` routes send `xhigh` / `max` (and custom spellings) even on
+  // older pi-ai builds whose `resolveGoogleThinkingLevel` rejects anything
+  // above `high`. Attaches to live pi-ai adapter prototypes without replacing
+  // `llm.prepareCall` / `llm.stream` (keeping `defaultGuard: false` strictly
+  // off the llm dispatch methods): scans on `llm` mount, when `llm.adapters`
+  // gains a provider, and on `settings/document-updated`.
+  const googleBridges = new Map<object, GoogleThinkingBridge>()
+  const ensureGoogleBridges = (llmService?: unknown): void => {
+    const target = llmService ?? (() => {
+      try {
+        return ctx.get('llm')
+      } catch {
+        return undefined
+      }
+    })()
+    attachGoogleThinkingBridges(target, googleBridges, message => {
+      console.warn(`[${PLUGIN_ID}] ${message}`)
+    })
+  }
+  ctx.inject(['llm'], (llmCtx) => {
+    const llm = (llmCtx as unknown as { llm?: unknown }).llm
+    ensureGoogleBridges(llm)
+    const registry = isRecord(llm) ? llm['adapters'] : undefined
+    if (registry instanceof Map) {
+      const origSet = registry.set
+      const wrappedSet = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+        const result = origSet.call(this, key, value)
+        ensureGoogleBridges(llm)
+        return result
+      }
+      registry.set = wrappedSet
+      ctx.effect(() => () => {
+        if (registry.set === wrappedSet) registry.set = origSet
+      }, 'dsh-better-reasoning-effort: google-thinking-bridge-registry')
+    }
+  })
+  ctx.on('settings/document-updated', (ns) => {
+    if (ns === PI_NS) ensureGoogleBridges()
+  })
+  ctx.effect(() => () => {
+    for (const bridge of googleBridges.values()) bridge.dispose()
+    googleBridges.clear()
+  }, 'dsh-better-reasoning-effort: google-thinking-bridge')
+
   // user-agent takeover (issue #12): the official adapter drops a profile
   // `user-agent` and merges the harness attribution over the route's own
   // headers, so a fingerprinting gateway (agentrouter and claude-code-router
@@ -760,11 +833,13 @@ export function apply(ctx: Context, config: Config = {}): void {
               // enriched `models` map; entries are passed through verbatim so
               // the browser half sees the raw capability signals the sanctioned
               // wire call strips.
-              const entries = listingEntries(body)
+              const entries = listingEntries(body, api)
               if (entries === undefined) {
                 sendJson(res, 502, {
                   ok: false,
-                  error: `${displayUrl(listingURL)} model listing has neither a "data" array nor a "models" object`,
+                  error: api === 'google-generative-ai'
+                    ? `${displayUrl(listingURL)} model listing has no "models" array`
+                    : `${displayUrl(listingURL)} model listing has neither a "data" array nor a "models" object`,
                 })
                 return
               }

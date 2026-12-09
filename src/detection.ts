@@ -29,6 +29,14 @@ export interface EndpointSignal {
   /** The listing field that produced the reasoning signal, null when none did. */
   source: string | null
   /**
+   * Explicit reasoning levels disclosed by the listing (e.g.
+   * `reasoning_levels: ["low", "medium", "high", "xhigh"]` or
+   * `supported_reasoning_levels: [{ effort: "xhigh" }]`), normalized to
+   * lowercased strings in listing order. Absent when the listing carried no
+   * level array.
+   */
+  reasoningLevels?: readonly string[]
+  /**
    * The listing's input-modality disclosure, lowercased, when it named a
    * field we recognize. Members outside the harness's image/text world
    * (audio, video, pdf/file) are passed through verbatim -- the knowledge
@@ -68,11 +76,50 @@ export function findListingEntry(
  * A bare `{id, object, owned_by}` listing yields 'unknown' -- that is NOT
  * "unsupported": the endpoint simply never said.
  */
+/** Extract explicit reasoning levels from `reasoning_levels` / `supported_reasoning_levels`. */
+function extractReasoningLevels(entry: Record<string, unknown>): {
+  levels?: readonly string[]
+  source?: string
+} {
+  const pushUnique = (out: string[], value: unknown): void => {
+    if (typeof value !== 'string') return
+    const trimmed = value.trim().toLowerCase()
+    if (trimmed.length > 0 && !out.includes(trimmed)) out.push(trimmed)
+  }
+
+  for (const key of ['reasoning_levels', 'reasoningLevels'] as const) {
+    const raw = entry[key]
+    if (!Array.isArray(raw)) continue
+    const levels: string[] = []
+    for (const item of raw) pushUnique(levels, item)
+    if (levels.length > 0) return { levels, source: key }
+  }
+
+  for (const key of ['supported_reasoning_levels', 'supportedReasoningLevels'] as const) {
+    const raw = entry[key]
+    if (!Array.isArray(raw)) continue
+    const levels: string[] = []
+    for (const item of raw) {
+      if (typeof item === 'string') {
+        pushUnique(levels, item)
+      } else if (isRecord(item)) {
+        pushUnique(levels, item['effort'] ?? item['level'] ?? item['id'])
+      }
+    }
+    if (levels.length > 0) return { levels, source: key }
+  }
+
+  return {}
+}
+
 export function analyzeListingEntry(entry: unknown): EndpointSignal {
   if (!isRecord(entry)) return { reasoning: 'unknown', source: null }
+  const { levels: reasoningLevels, source: levelsSource } = extractReasoningLevels(entry)
+  const levelPart = reasoningLevels === undefined ? {} : { reasoningLevels }
+
   const features = entry['supported_features']
   if (Array.isArray(features) && features.includes('reasoning')) {
-    return { ...signalParts(entry), reasoning: true, source: 'supported_features' }
+    return { ...signalParts(entry), ...levelPart, reasoning: true, source: 'supported_features' }
   }
   const parameters = entry['supported_parameters']
   if (
@@ -81,19 +128,19 @@ export function analyzeListingEntry(entry: unknown): EndpointSignal {
       parameters.includes('include_reasoning') ||
       parameters.includes('reasoning_effort'))
   ) {
-    return { ...signalParts(entry), reasoning: true, source: 'supported_parameters' }
+    return { ...signalParts(entry), ...levelPart, reasoning: true, source: 'supported_parameters' }
   }
   if (hasBoolean(entry, 'supports_reasoning')) {
-    return { ...signalParts(entry), reasoning: entry['supports_reasoning'] as boolean, source: 'supports_reasoning' }
+    return { ...signalParts(entry), ...levelPart, reasoning: entry['supports_reasoning'] as boolean, source: 'supports_reasoning' }
   }
   if (hasBoolean(entry, 'supportsReasoning')) {
-    return { ...signalParts(entry), reasoning: entry['supportsReasoning'] as boolean, source: 'supportsReasoning' }
+    return { ...signalParts(entry), ...levelPart, reasoning: entry['supportsReasoning'] as boolean, source: 'supportsReasoning' }
   }
   if (hasBoolean(entry, 'can_reason')) {
-    return { ...signalParts(entry), reasoning: entry['can_reason'] as boolean, source: 'can_reason' }
+    return { ...signalParts(entry), ...levelPart, reasoning: entry['can_reason'] as boolean, source: 'can_reason' }
   }
   if (hasBoolean(entry, 'reasoning')) {
-    return { ...signalParts(entry), reasoning: entry['reasoning'] as boolean, source: 'reasoning' }
+    return { ...signalParts(entry), ...levelPart, reasoning: entry['reasoning'] as boolean, source: 'reasoning' }
   }
 
   // A present, meaningful effort field signals support; a null placeholder —
@@ -104,7 +151,10 @@ export function analyzeListingEntry(entry: unknown): EndpointSignal {
     (effortField !== undefined && effortField !== null && !(typeof effortField === 'string' && effortField.trim().length === 0)) ||
     entry['supports_reasoning_effort'] === true
   ) {
-    return { ...signalParts(entry), reasoning: true, source: 'reasoning_effort' }
+    return { ...signalParts(entry), ...levelPart, reasoning: true, source: 'reasoning_effort' }
+  }
+  if (reasoningLevels !== undefined && levelsSource !== undefined) {
+    return { ...signalParts(entry), ...levelPart, reasoning: true, source: levelsSource }
   }
   // The nested capabilities object is the Anthropic Messages listing shape —
   // the shape the kernel's own discovery reports (this probe
@@ -117,6 +167,7 @@ export function analyzeListingEntry(entry: unknown): EndpointSignal {
     if (isRecord(thinking) && typeof thinking['supported'] === 'boolean') {
       return {
         ...signalParts(entry),
+        ...levelPart,
         reasoning: thinking['supported'] as boolean,
         source: 'capabilities.thinking.supported',
       }
@@ -125,12 +176,13 @@ export function analyzeListingEntry(entry: unknown): EndpointSignal {
     if (isRecord(effort) && typeof effort['supported'] === 'boolean') {
       return {
         ...signalParts(entry),
+        ...levelPart,
         reasoning: effort['supported'] as boolean,
         source: 'capabilities.effort.supported',
       }
     }
   }
-  return { ...signalParts(entry), reasoning: 'unknown', source: null }
+  return { ...signalParts(entry), ...levelPart, reasoning: 'unknown', source: null }
 }
 
 /**

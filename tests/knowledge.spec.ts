@@ -148,6 +148,66 @@ describe('matchKnowledgeBase', () => {
     expect(matchKnowledgeBase('minimax-m3')?.id).toBe('minimax-m3')
   })
 
+  it('matches the 2026-12 additions (Gemini 4 Neon/Hydrogen/Argon, Gemma 4, Claude 5.5, GPT-6.1/6.2, Kimi K3.1, MiniMax M3.1-Flash, Mistral Large 4)', () => {
+    const neon = matchKnowledgeBase('z1-gemini/gemini-4-neon')
+    expect(neon?.id).toBe('google-gemini-4-xhigh')
+    expect(neon?.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+    expect(matchKnowledgeBase('xg-gemini/gemini-4-hydrogen')?.id).toBe('google-gemini-4-xhigh')
+    const argon = matchKnowledgeBase('gemini-4-argon')
+    expect(argon?.id).toBe('google-gemini-4-argon')
+    expect(argon?.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high' })
+    expect(matchKnowledgeBase('gemma-4-31b-it')?.id).toBe('google-gemma-4')
+    expect(matchKnowledgeBase('gemma-4-31b-it')?.efforts).toEqual({ minimal: 'minimal', high: 'high' })
+
+    expect(matchKnowledgeBase('cc/claude-opus-5-5')?.id).toBe('anthropic-claude-5')
+    expect(matchKnowledgeBase('cc/claude-fable-5-2')?.id).toBe('anthropic-claude-5')
+    expect(matchKnowledgeBase('claude-haiku-5-5')?.id).toBe('anthropic-claude-5')
+
+    expect(matchKnowledgeBase('xg-gpt/gpt-6.1-sol')?.id).toBe('openai-gpt-6-astra')
+    expect(matchKnowledgeBase('xg-gpt/gpt-6.2-astra')?.id).toBe('openai-gpt-6-astra')
+    expect(matchKnowledgeBase('gpt-6.1-terra')?.id).toBe('openai-gpt-6-1-terra')
+    expect(matchKnowledgeBase('gpt-6.1-terra')?.efforts).toEqual({
+      off: 'none', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
+    })
+
+    expect(matchKnowledgeBase('workbuddy/kimi-k3.1-pro')?.id).toBe('kimi-k3')
+    expect(matchKnowledgeBase('k3.1-pro')?.id).toBe('kimi-k3')
+
+    const m31 = matchKnowledgeBase('MiniMax-M3.1-Flash')
+    expect(m31?.id).toBe('minimax-m3-1-flash')
+    expect(m31?.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' })
+
+    expect(matchKnowledgeBase('mistral-large-4')?.id).toBe('mistral-large-4')
+    expect(matchKnowledgeBase('mistral-medium-2604')?.id).toBe('mistral-medium-3')
+  })
+
+  it('fuses explicit endpoint reasoningLevels into suggestions', () => {
+    const unknown = suggestEfforts(
+      'custom/future-model',
+      { api: 'openai-completions' },
+      { reasoning: true, source: 'reasoning_levels', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+    )
+    expect(unknown.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+    expect(unknown.confidence).toBe('high')
+
+    // Known family with an endpoint declaring a narrowed or expanded ladder
+    // respects the endpoint's exact levels while preserving curated spellings.
+    const narrowed = suggestEfforts(
+      'agy-cli/claude-opus-5-5',
+      { api: 'anthropic-messages' },
+      { reasoning: true, source: 'supported_parameters', reasoningLevels: ['low', 'medium', 'high'] },
+    )
+    expect(narrowed.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high' })
+    expect(narrowed.compat).toEqual({ forceAdaptiveThinking: true })
+
+    const expanded = suggestEfforts(
+      'gemini-3.9-future',
+      { api: 'google-generative-ai' },
+      { reasoning: true, source: 'supported_parameters', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] },
+    )
+    expect(expanded.efforts).toEqual({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+  })
+
   it('returns undefined for unknown models', () => {
     expect(matchKnowledgeBase('some-random-model')).toBeUndefined()
   })

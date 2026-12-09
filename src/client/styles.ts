@@ -350,21 +350,6 @@ export const STYLES = `
   transition: left 190ms cubic-bezier(.22,1,.36,1), transform 160ms ease, box-shadow 180ms ease;
   pointer-events: none;
 }
-/* The provider stop is an option, not the lowest measured effort. Its neutral
-   pocket ends halfway to the first real stop; it never paints a level marker. */
-.bre-effort-slider::after {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  inset: 0 auto 0 0;
-  width: var(--bre-provider-boundary);
-  box-sizing: border-box;
-  border-radius: 999px 0 0 999px;
-  background: var(--dsw-alias-fill-tertiary, rgba(128,128,128,.1));
-  border-right: 1px dashed var(--dsw-alias-label-secondary, #777);
-  pointer-events: none;
-}
-.bre-effort-slider[data-unspecified] .bre-effort-fx { visibility: hidden; }
 .bre-effort-input {
   position: absolute;
   z-index: 5;

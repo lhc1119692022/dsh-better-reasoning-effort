@@ -292,6 +292,29 @@ describe('wireEffortMemory: model switches', () => {
     }
   })
 
+  it('falls back to medium for a known model without a vendor default when medium is offered', async () => {
+    const base = stateWith({ provider: 'plain', model: 'plain-chat-9' })
+    const withGemini = {
+      ...base,
+      groups: [
+        ...base.groups,
+        {
+          id: 'google',
+          name: 'Google',
+          models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', reasoning: { efforts: LEVELS('low', 'medium', 'high', 'xhigh') } }],
+        },
+      ],
+    }
+    const fake = fakeDirectory(withGemini)
+    const restore = wireEffortMemory(fake.directory)
+    try {
+      await fake.directory.select({ provider: 'google', model: 'gemini-4-neon' })
+      expect(fake.submitted).toEqual([{ provider: 'google', model: 'gemini-4-neon', reasoningEffort: 'medium' }])
+    } finally {
+      restore()
+    }
+  })
+
   it('leaves the switch untouched when no fallback lands on the advertised ladder', async () => {
     const fake = fakeDirectory(stateWith({ provider: 'openai', model: 'gpt-5.6' }))
     const restore = wireEffortMemory(fake.directory)

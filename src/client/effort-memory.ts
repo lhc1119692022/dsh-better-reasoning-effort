@@ -187,7 +187,11 @@ async function resolveFallback(
   const memory = rememberedEffort(provider, model)
   if (memory !== undefined && supported.includes(memory)) return memory
   const fallback = suggestEfforts(model, {}).defaultEffort
-  return fallback !== undefined && supported.includes(fallback) ? fallback : undefined
+  if (fallback !== undefined && supported.includes(fallback)) return fallback
+  // When no sighting, configured default, memory, or vendor default applies,
+  // land on `medium` whenever the model advertises it so an unmodified empty
+  // effort slot defaults cleanly to Medium instead of remaining unspecified.
+  return supported.includes('medium') ? 'medium' : undefined
 }
 
 /**

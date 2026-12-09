@@ -205,3 +205,24 @@ describe('Anthropic capabilities disclosures (kernel discovery shape)', () => {
     expect(s.input).toEqual(['image'])
   })
 })
+
+describe('explicit reasoning level list disclosures', () => {
+  it('reads reasoning_levels and supported_reasoning_levels arrays', () => {
+    const s = analyzeListingEntry({
+      id: 'mdgg/gemini-4-neon',
+      reasoning: true,
+      supported_parameters: ['tools', 'reasoning'],
+      reasoning_levels: ['low', 'medium', 'high', 'xhigh'],
+    })
+    expect(s.reasoning).toBe(true)
+    expect(s.reasoningLevels).toEqual(['low', 'medium', 'high', 'xhigh'])
+
+    const fromObjects = analyzeListingEntry({
+      id: 'custom-model',
+      supported_reasoning_levels: [{ effort: 'low' }, { effort: 'HIGH' }, { effort: 'xhigh' }],
+    })
+    expect(fromObjects.reasoning).toBe(true)
+    expect(fromObjects.source).toBe('supported_reasoning_levels')
+    expect(fromObjects.reasoningLevels).toEqual(['low', 'high', 'xhigh'])
+  })
+})

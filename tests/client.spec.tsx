@@ -501,8 +501,8 @@ describe('client apply()', () => {
       // value. Reading it the moment the element appears is a race: it passed
       // on Windows by luck and lost on Linux CI, where the effect had not
       // flushed yet. Wait for the value, then assert it.
-      await waitFor(() => range.value === '3')
-      expect(range.value).toBe('3') // unspecified, off, low, then medium
+      await waitFor(() => range.value === '2')
+      expect(range.value).toBe('2') // medium = index 2 of the fixture's ladder
 
       // The popover body replicates upstream: slider area + separator + ONE
       // model row (name · current effort ›); the official root cells are
