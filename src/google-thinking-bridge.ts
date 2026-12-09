@@ -32,11 +32,13 @@
  */
 
 import { adapterPrototypeOf } from './fast-mode/bridge.js'
+import { suggestEfforts } from './knowledge.js'
 
 const OWNER = Symbol.for('dsh-better-reasoning-effort.google-thinking-bridge')
 
 const GOOGLE_APIS = new Set(['google-generative-ai', 'google-vertex'])
 const NATIVE_GOOGLE_LEVELS = new Set(['minimal', 'low', 'medium', 'high'])
+const EXTENDED_LEVEL_KEYS = ['xhigh', 'max'] as const
 
 interface ModelDescriptor {
   api?: unknown
@@ -163,10 +165,55 @@ function wrapGoogleCall(
 }
 
 /**
+ * Enhance one Google `thinkingLevel` model descriptor with extended levels
+ * (`xhigh` / `max`) declared by the curated knowledge base when the model
+ * already enables reasoning and reaches `high` (e.g. a gateway or agent sync
+ * such as Magpie truncated `google-generative-ai` models at `high` to stay
+ * within pi-ai's native ceiling).
+ *
+ * Returns the original descriptor untouched when:
+ *   - it is not a `google-generative-ai` / `google-vertex` thinkingLevel model,
+ *   - reasoning is disabled (`reasoning !== true`),
+ *   - `high` is not offered (respects intentionally narrow ladders like `low`-only),
+ *   - the curated knowledge base has no matched entry with `xhigh` / `max`, or
+ *   - the descriptor already carries those extended levels.
+ */
+export function augmentGoogleModelDescriptor<T extends ModelDescriptor>(model: T): T {
+  if (model.reasoning !== true) return model
+  if (typeof model.api !== 'string' || !GOOGLE_APIS.has(model.api)) return model
+  if (typeof model.id !== 'string' || !usesGoogleThinkingLevelId(model.id)) return model
+
+  const existing = model.thinkingLevelMap
+  // Only augment ladders that already reach `high`: a user or route that
+  // explicitly narrowed a model below `high` (or marked `high: null`) stays untouched.
+  if (existing !== undefined && existing['high'] === null) return model
+
+  const suggestion = suggestEfforts(model.id, { api: model.api })
+  if (suggestion.matched !== true || suggestion.efforts === undefined || suggestion.efforts === false) {
+    return model
+  }
+
+  let nextMap: Record<string, string | null | undefined> | undefined
+  for (const level of EXTENDED_LEVEL_KEYS) {
+    const wire = suggestion.efforts[level]
+    if (typeof wire !== 'string' || wire.length === 0) continue
+    const current = existing?.[level]
+    if (typeof current === 'string' && current.length > 0) continue
+    nextMap ??= { ...(existing ?? {}) }
+    nextMap[level] = wire
+  }
+  if (nextMap === undefined) return model
+  return { ...model, thinkingLevelMap: nextMap }
+}
+
+/**
  * Wrap one live pi-ai adapter prototype so `google-generative-ai` /
- * `google-vertex` calls requesting extended thinking levels (`xhigh`, `max`,
- * or custom spellings) send the real wire `thinkingLevel` instead of failing
- * inside pi-ai's `resolveGoogleThinkingLevel`.
+ * `google-vertex` routes:
+ *   1. expose curated extended levels (`xhigh` / `max`) through `modelOf()`
+ *      even when an external config writer (such as Magpie) caps the YAML at
+ *      `high` for vanilla pi-ai compatibility, and
+ *   2. send the real wire `thinkingLevel` instead of failing inside pi-ai's
+ *      `resolveGoogleThinkingLevel`.
  */
 export function installGoogleThinkingBridge(proto: object): GoogleThinkingBridge {
   const surface = proto as Record<PropertyKey, unknown>
@@ -174,11 +221,24 @@ export function installGoogleThinkingBridge(proto: object): GoogleThinkingBridge
   if (previous !== undefined) previous.dispose()
 
   const originalStream = surface['streamWithSnapshot']
-  if (typeof originalStream !== 'function' || typeof surface['modelOf'] !== 'function') {
+  const originalModelOf = surface['modelOf']
+  if (typeof originalStream !== 'function' || typeof originalModelOf !== 'function') {
     throw new Error('incompatible pi-ai adapter: streamWithSnapshot/modelOf missing')
   }
   const original = originalStream as AdapterSurface['streamWithSnapshot']
+  const origModelOf = originalModelOf as AdapterSurface['modelOf']
   let active = true
+
+  const wrappedModelOf = function (
+    this: AdapterSurface,
+    snapshot: PiSnapshot,
+    provider: string,
+    model: string,
+  ): ModelDescriptor {
+    const descriptor = origModelOf.call(this, snapshot, provider, model)
+    if (!active || typeof descriptor !== 'object' || descriptor === null) return descriptor
+    return augmentGoogleModelDescriptor(descriptor)
+  }
 
   const wrapped = function (
     this: AdapterSurface,
@@ -226,9 +286,11 @@ export function installGoogleThinkingBridge(proto: object): GoogleThinkingBridge
       if (!active) return
       active = false
       if (surface['streamWithSnapshot'] === wrapped) surface['streamWithSnapshot'] = original
+      if (surface['modelOf'] === wrappedModelOf) surface['modelOf'] = origModelOf
       if (surface[OWNER] === bridge) delete surface[OWNER]
     },
   }
+  surface['modelOf'] = wrappedModelOf
   surface['streamWithSnapshot'] = wrapped
   surface[OWNER] = bridge
   return bridge

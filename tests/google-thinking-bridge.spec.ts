@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   attachGoogleThinkingBridges,
+  augmentGoogleModelDescriptor,
   installGoogleThinkingBridge,
   resolveExtendedGoogleWireLevel,
   usesGoogleThinkingLevelId,
@@ -49,11 +50,12 @@ function makeGoogleAdapterClass(model: FakeModel) {
 
   class Adapter {
     current(): TestSnapshot { return snapshot }
-    modelOf(): FakeModel { return model }
+    modelOf(_snapshot?: TestSnapshot, _provider?: string, _modelId?: string): FakeModel { return model }
     streamWithSnapshot(request: Record<string, unknown>, callSnapshot: TestSnapshot): AsyncIterable<unknown> {
       const reasoning = request['reasoningEffort'] as string | undefined
+      const resolvedModel = this.modelOf(callSnapshot, String(request['provider'] ?? ''), String(request['model'] ?? ''))
       return (async function* () {
-        yield await callSnapshot.models.streamSimple(model, {}, {
+        yield await callSnapshot.models.streamSimple(resolvedModel, {}, {
           ...(reasoning === undefined ? {} : { reasoning }),
           onPayload: (payload: Record<string, unknown>) => ({ ...payload, preserved: true }),
         })
@@ -105,6 +107,41 @@ describe('Google extended thinkingLevel helpers', () => {
       thinkingLevelMap: { xhigh: 'extra_high' },
     }
     expect(resolveExtendedGoogleWireLevel(model, 'xhigh')).toBe('EXTRA_HIGH')
+  })
+
+  it('augments capped Google Gemini 4 descriptors with curated xhigh without touching narrow or non-Google models', () => {
+    const cappedNeon: FakeModel = {
+      id: 'z1-gemini/gemini-4-neon',
+      api: 'google-generative-ai',
+      provider: 'magpie-gemini',
+      reasoning: true,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null },
+    }
+    const augmented = augmentGoogleModelDescriptor(cappedNeon)
+    expect(augmented.thinkingLevelMap?.['xhigh']).toBe('xhigh')
+    expect(augmented.thinkingLevelMap?.['max']).toBeNull()
+    expect(cappedNeon.thinkingLevelMap?.['xhigh']).toBeNull()
+
+    // Non-xhigh Gemini models (e.g. Gemini 4 Argon / Gemini 3.1 Pro) remain unchanged.
+    const argon: FakeModel = {
+      id: 'z1-gemini/gemini-4-argon',
+      api: 'google-generative-ai',
+      provider: 'magpie-gemini',
+      reasoning: true,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null },
+    }
+    expect(augmentGoogleModelDescriptor(argon)).toBe(argon)
+
+    // Intentionally narrow ladder (high disabled) is left untouched.
+    const narrow: FakeModel = {
+      ...cappedNeon,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: null, xhigh: null, max: null },
+    }
+    expect(augmentGoogleModelDescriptor(narrow)).toBe(narrow)
+
+    // Non-Google routes are never touched.
+    const anthropicRoute: FakeModel = { ...cappedNeon, api: 'anthropic-messages' }
+    expect(augmentGoogleModelDescriptor(anthropicRoute)).toBe(anthropicRoute)
   })
 })
 
@@ -167,6 +204,44 @@ describe('Google thinkingLevel adapter bridge', () => {
       bridge.dispose()
     }
     expect(Adapter.prototype.streamWithSnapshot).toBe(original)
+  })
+
+  it('exposes xhigh through modelOf() for capped Gemini 4 configs and sends XHIGH end-to-end', async () => {
+    const cappedNeon: FakeModel = {
+      id: 'z1-gemini/gemini-4-neon',
+      api: 'google-generative-ai',
+      provider: 'magpie-gemini',
+      reasoning: true,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null },
+    }
+    const { Adapter, snapshot } = makeGoogleAdapterClass(cappedNeon)
+    const originalModelOf = Adapter.prototype.modelOf
+    const adapter = new Adapter()
+    const bridge = installGoogleThinkingBridge(Adapter.prototype)
+    try {
+      const resolved = adapter.modelOf(snapshot, 'magpie-gemini', cappedNeon.id)
+      expect(resolved.thinkingLevelMap?.['xhigh']).toBe('xhigh')
+
+      const result = await collect(
+        adapter.streamWithSnapshot({ provider: 'magpie-gemini', model: cappedNeon.id, reasoningEffort: 'xhigh' }, snapshot),
+      )
+      expect(result).toEqual([
+        {
+          model: cappedNeon.id,
+          contents: [],
+          preserved: true,
+          config: {
+            thinkingConfig: {
+              includeThoughts: true,
+              thinkingLevel: 'XHIGH',
+            },
+          },
+        },
+      ])
+    } finally {
+      bridge.dispose()
+    }
+    expect(Adapter.prototype.modelOf).toBe(originalModelOf)
   })
 
   it('attaches once per live adapter prototype from llm registry and cleans up on dispose', () => {

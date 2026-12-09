@@ -12,7 +12,7 @@
 @lhc1119692022/dsh-better-reasoning-effort
 ```
 
-需要固定版本时写成 `@lhc1119692022/dsh-better-reasoning-effort@0.6.0`。插件从 npm 官方源安装。
+需要固定版本时写成 `@lhc1119692022/dsh-better-reasoning-effort@0.6.1`。插件从 npm 官方源安装。
 
 ### 从源码构建
 

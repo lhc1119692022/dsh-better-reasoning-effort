@@ -1,6 +1,6 @@
 {
   "name": "@lhc1119692022/dsh-better-reasoning-effort",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Per-model reasoning effort and input modalities for third-party providers, plus a session-level GPT speed selector for Fast and Ultra Fast tiers.",
   "license": "MIT",
   "repository": {

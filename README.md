@@ -12,7 +12,7 @@ In DSH, open **Plugins → Add plugin** and enter the package name:
 @lhc1119692022/dsh-better-reasoning-effort
 ```
 
-Add `@0.6.0` to the name to pin that version. The plugin installs from the public npm registry.
+Add `@0.6.1` to the name to pin that version. The plugin installs from the public npm registry.
 
 ### Install from source
 
