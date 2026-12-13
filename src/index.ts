@@ -400,8 +400,8 @@ function listingEntries(body: unknown, api?: string): Record<string, unknown>[] 
  * entries, typed structurally so no new dependency is needed.
  */
 interface LlmDispatchLike {
-  prepareCall(config: Record<string, unknown>, signal?: unknown): Promise<Record<string, unknown>>
-  stream(options: Record<string, unknown>): AsyncIterable<unknown>
+  prepareCall(config: Record<string, unknown>, ...args: unknown[]): Promise<Record<string, unknown>>
+  stream(options: Record<string, unknown>, ...args: unknown[]): AsyncIterable<unknown>
 }
 
 /**
@@ -615,8 +615,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       // dispatch keeps the service as receiver through .call.
       const origPrepare = llm.prepareCall
       const origStream = llm.stream
-      llm.prepareCall = (callConfig, signal) => origPrepare.call(llm, guardCallConfig(callConfig, piSection(), guardReport), signal)
-      llm.stream = (options) => origStream.call(llm, guardCallConfig(options, piSection(), guardReport))
+      // Only the first argument belongs to the guard. In 0.3 prepareCall
+      // also receives a ConfigureCall callback after the cancellation signal.
+      llm.prepareCall = (callConfig, ...args) => origPrepare.call(llm, guardCallConfig(callConfig, piSection(), guardReport), ...args)
+      llm.stream = (options, ...args) => origStream.call(llm, guardCallConfig(options, piSection(), guardReport), ...args)
       guardReport.installed = true
       ctx.effect(() => () => {
         llm.prepareCall = origPrepare

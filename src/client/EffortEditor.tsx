@@ -31,7 +31,7 @@ import {
 } from './effort.js'
 import { defaultWireRisk } from './wire-preview.js'
 import { suggestEfforts } from '../knowledge.js'
-import type { EffortEditorApi } from './types.js'
+import type { EffortEditorApi, HeldWrite } from './types.js'
 
 /** Thousands-grouped token counts, matching the official capacity inputs. */
 const COUNT = new Intl.NumberFormat('en-US')
@@ -74,6 +74,8 @@ export interface EffortEditorProps {
   compat?: CompatSuggestion
   /** The model's stored per-model default-effort pick, when one is set. */
   defaultEffort?: string
+  /** Unsaved changes to restore when DSH remounts a folded model row. */
+  heldWrite?: HeldWrite
   /** Model row index (for aria labels). */
   index: number
   /**
@@ -213,13 +215,21 @@ function effortSummary(efforts: ReasoningEfforts | false): string {
  * checkboxes, the modality toggle, the auto-adapt action, and the
  * apply/reset actions that own both sections.
  */
-export function EffortEditor({ route, routeApi, routeBaseURL, modelId, modelName, efforts: initialEfforts, input: initialInput, compat: initialCompat, defaultEffort: initialDefaultEffort, index, staged = false, officialInputTypes = false, officialReasoning = false, syncOfficialInput, api, readOnly, t }: EffortEditorProps): ReactNode {
-  const [draft, setDraft] = useState<DraftLevels>(() => draftFrom(initialEfforts))
-  const [modality, setModality] = useState<DraftModality>(() => modalityFrom(initialInput))
+export function EffortEditor({ route, routeApi, routeBaseURL, modelId, modelName, efforts: initialEfforts, input: initialInput, compat: initialCompat, defaultEffort: initialDefaultEffort, heldWrite, index, staged = false, officialInputTypes = false, officialReasoning = false, syncOfficialInput, api, readOnly, t }: EffortEditorProps): ReactNode {
+  // A folded row loses its React root, not its edits. Seed only the draft
+  // from the queue: Reset and the pending indicator still use saved values.
+  const [draft, setDraft] = useState<DraftLevels>(() => draftFrom(
+    heldWrite === undefined || heldWrite.efforts === 'keep' ? initialEfforts : heldWrite.efforts,
+  ))
+  const [modality, setModality] = useState<DraftModality>(() => modalityFrom(
+    heldWrite?.input === undefined ? initialInput : heldWrite.input ?? undefined,
+  ))
   // The per-model default-effort pick (issue #4), as the level id or '' for
   // "follow the memory chain". The pick lives in the same Apply as the ladder
   // so one mutate carries both.
-  const [defaultEffort, setDefaultEffort] = useState<string>(() => initialDefaultEffort ?? '')
+  const [defaultEffort, setDefaultEffort] = useState<string>(() => (
+    heldWrite?.defaultEffort === undefined ? initialDefaultEffort : heldWrite.defaultEffort
+  ) ?? '')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | undefined>(undefined)
   const [suggested, setSuggested] = useState<ReasoningEfforts | false | undefined>(undefined)
@@ -231,13 +241,21 @@ export function EffortEditor({ route, routeApi, routeBaseURL, modelId, modelName
   // state here would wipe the very bytes Apply/stage needs to reproduce what
   // the host autofill writes. Only a fresh Auto-adapt replaces it; Reset
   // discards it along with everything else.
-  const appliedCompatRef = useRef<CompatSuggestion | undefined>(undefined)
+  // Manual controls are restored below. Only suggestion-only fields should
+  // survive the user subsequently clearing one of those controls.
+  const [restoredSuggestion] = useState(() => {
+    const extra = { ...heldWrite?.compat }
+    for (const key of COMPARED_COMPAT_KEYS) delete extra[key]
+    return Object.keys(extra).length ? extra : undefined
+  })
+  const appliedCompatRef = useRef<CompatSuggestion | undefined>(restoredSuggestion)
   // Modality + capacity parts of the applied suggestion. Capacities are
   // DISPLAY-ONLY: they render in the reference block and never touch the
   // official capacity inputs.
-  const [budgetField, setBudgetField] = useState<string>(() => initialCompat?.thinkingTokenBudgetField ?? '')
-  const [priorityText, setPriorityText] = useState<string>(() => initialCompat?.vllmPriority === undefined ? '' : String(initialCompat.vllmPriority))
-  const [maxOutput, setMaxOutput] = useState<string>(() => initialCompat?.supportsMaxOutputTokens === undefined ? '' : String(initialCompat.supportsMaxOutputTokens))
+  const seedCompat = heldWrite === undefined ? initialCompat : heldWrite.compat
+  const [budgetField, setBudgetField] = useState<string>(() => seedCompat?.thinkingTokenBudgetField ?? '')
+  const [priorityText, setPriorityText] = useState<string>(() => seedCompat?.vllmPriority === undefined ? '' : String(seedCompat.vllmPriority))
+  const [maxOutput, setMaxOutput] = useState<string>(() => seedCompat?.supportsMaxOutputTokens === undefined ? '' : String(seedCompat.supportsMaxOutputTokens))
   const previousCompat = useRef<CompatSuggestion | undefined>(initialCompat)
   const [suggestedInputSource, setSuggestedInputSource] = useState<InputSource | undefined>(undefined)
   const [referenceContext, setReferenceContext] = useState<number | undefined>(undefined)
@@ -246,7 +264,7 @@ export function EffortEditor({ route, routeApi, routeBaseURL, modelId, modelName
   // the initial props (the official page re-renders on its own edits and on
   // apply) must not overwrite in-flight input. Before any edit the drafts
   // simply follow the props.
-  const dirtyRef = useRef(false)
+  const dirtyRef = useRef(heldWrite !== undefined)
   const previousEfforts = useRef<false | ReasoningEfforts | undefined>(initialEfforts)
   const previousInput = useRef<InputModalities | undefined>(initialInput)
   const previousDefaultEffort = useRef<string | undefined>(initialDefaultEffort)

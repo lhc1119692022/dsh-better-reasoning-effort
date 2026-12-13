@@ -12,11 +12,13 @@ In DSH, open **Plugins → Add plugin** and enter the package name:
 @lhc1119692022/dsh-better-reasoning-effort
 ```
 
-Add `@0.6.1` to the name to pin that version. The plugin installs from the public npm registry.
+The plugin installs from the public npm registry. For DSH **0.3.0-rc.1**, use plugin **0.6.2** or later. If it is not available on npm yet, install from source below.
+
+Version 0.6.2 retains the existing DSH 0.1 and 0.2 ranges and admits subsequent 0.x releases and prereleases starting at `0.3.0-rc.1`. The boundary excludes 1.0 and its prereleases pending review. Passing the version check does not guarantee that future UI or API changes will work.
 
 ### Install from source
 
-This repository is [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort). Use Node.js 24 and npm to build this checkout:
+This repository is [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort). We recommend Node.js 24.22.3 or later in the 24.x line and npm to build this checkout:
 
 ```sh
 git clone https://github.com/lhc1119692022/dsh-better-reasoning-effort.git

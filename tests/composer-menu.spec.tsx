@@ -130,6 +130,30 @@ describe('the replica across the official panes', () => {
     })
   })
 
+  it('preserves 0.3 root extensions and retires the slider on a detail pane without radio rows', async () => {
+    await withAppliedMenu('root', async menu => {
+      menu.setAttribute('data-model-menu', '')
+      menu.insertAdjacentHTML('beforeend', `
+        <button role="menuitem" data-model-menu-pane="agent-team">Team</button>
+        <div data-slot="conversation.input.model.options"><div data-slot-item>
+          <button role="menuitemradio">Option</button>
+        </div></div>`)
+      await waitFor(() => menu.querySelector('[data-bre-slider]') !== null)
+      const wrapper = menu.querySelector<HTMLElement>('[data-bre-slider]')!
+      expect(wrapper.style.display).toBe('')
+      expect(rootCells(menu).map(cell => cell.style.display)).toEqual(['none', 'none', ''])
+
+      menu.setAttribute('role', 'group')
+      const pane = document.createElement('div')
+      pane.dataset.slot = 'conversation.input.model.pane'
+      menu.replaceChildren(wrapper, pane)
+      await waitFor(() => wrapper.style.display === 'none')
+      expect(wrapper.parentElement).toBe(menu)
+      replacePane(menu, 'root')
+      await waitFor(() => wrapper.style.display === '')
+    })
+  })
+
   it('retires the replica while the effort pane is open', async () => {
     await withAppliedMenu('effort', async (menu) => {
       await waitFor(() => menu.querySelector('[data-bre-slider="1"]') !== null)

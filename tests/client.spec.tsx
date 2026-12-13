@@ -119,6 +119,39 @@ describe('client apply()', () => {
     }
   })
 
+  it('restores a pending default across a 0.3 fold and resets to the saved value', async () => {
+    const providers = { aliyun: { displayName: 'Aliyun', models: [
+      { id: 'qwen-max', reasoningEfforts: { low: 'low', high: 'high' }, defaultEffort: 'low' },
+    ] } }
+    const api = fakeApi(async () => makeJoin(providers, providers))
+    const h = makeCtx(api)
+    try {
+      const page = buildModelsDom('Model options')
+      const row = page.querySelector<HTMLElement>('.modelEntry')!
+      const expanded = row.innerHTML
+      const pick = () => row.querySelector<HTMLSelectElement>(`select[aria-label^="${en.defaultEffortLabel}"]`)
+      const { apply } = await import('../src/client/index.js')
+      apply(h.ctx as unknown as Ctx)
+      await waitFor(() => pick()?.value === 'low')
+      pick()!.value = 'high'
+      pick()!.dispatchEvent(new Event('change', { bubbles: true }))
+      await waitFor(() => row.textContent!.includes(en.pendingSave))
+      const previous = row.querySelector('.modelAdvanced')!
+      row.innerHTML = '<span class="modelSummaryId">qwen-max</span><button aria-label="Model options 1" aria-expanded="false"></button>'
+      await waitFor(() => !previous.querySelector('.bre-effort-editor'))
+      row.innerHTML = expanded
+      await waitFor(() => pick() !== null)
+      expect(pick()!.value).toBe('high')
+      expect(row.textContent).toContain(en.pendingSave)
+      row.querySelector<HTMLButtonElement>('.bre-effort-actions button')!.click()
+      await waitFor(() => pick()?.value === 'low')
+      expect(row.textContent).not.toContain(en.pendingSave)
+      expect(api.settings.mutate).not.toHaveBeenCalled()
+    } finally {
+      h.disposeAll()
+    }
+  })
+
   it('falls back to the 0.1.6-alpha.2 disclosure label when the host dictionary is absent', async () => {
     // 0.1.6-alpha.2 renamed the disclosure copy to "Model options". A host that
     // ships no settings.models dictionary (translate echoes the key) must still

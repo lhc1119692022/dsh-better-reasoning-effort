@@ -50,12 +50,18 @@ export function findModelMenu(doc: Document = document): HTMLElement | undefined
   // menus would otherwise be adopted as the model menu (issue #24).
   const card = doc.querySelector('[data-composer-card]')
   if (card === null) return undefined
+  let legacy: HTMLElement | undefined
   for (const trigger of Array.from(card.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"][aria-controls]'))) {
     const id = trigger.getAttribute('aria-controls')
     if (id === null || id.length === 0) continue
     const menu = doc.getElementById(id)
-    if (menu !== null && isSeatPopup(menu)) return menu
+    if (menu === null) continue
+    // DSH 0.3 marks the surface even on empty search results and plugin
+    // detail panes. Prefer it over a different dropdown in the same card.
+    if (menu.hasAttribute('data-model-menu')) return menu
+    if (legacy === undefined && isSeatPopup(menu)) legacy = menu
   }
+  if (legacy !== undefined) return legacy
   // Fallback: the pre-portal inline shape — the popover sits right after its
   // trigger button, which disambiguates it from other popovers in the card.
   const popovers = Array.from(card.querySelectorAll<HTMLElement>('[role="menu"], [role="group"]'))

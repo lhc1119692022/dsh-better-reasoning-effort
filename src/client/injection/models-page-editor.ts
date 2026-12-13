@@ -162,6 +162,8 @@ export interface EditorMountProps {
   compat?: CompatSuggestion
   /** The model's stored per-model default-effort pick, when one is set. */
   defaultEffort?: string
+  /** Mount-only draft from a previously expanded row, separate from saved props. */
+  heldWrite?: HeldWrite
   /** Row ordinal among the models found in this scan (for aria labels). */
   index: number
   /** True while the row is unsaved (a create card's draft route, or a new
@@ -1170,13 +1172,20 @@ function routeOfCard(
   labels: HostLabels,
 ): { route: string; staged: boolean } | undefined {
   const key = card.querySelector<HTMLElement>('[class*="editorRoute"]')?.textContent?.trim()
-  if (key !== undefined && key.length > 0 && hasOwn(providers, key)) return { route: key, staged: false }
+  if (key) return hasOwn(providers, key) ? { route: key, staged: false } : undefined
   if (hasLabeledInput(card, labels.routeId)) {
     const typed = inputValueByLabel(card, labels.routeId)
     return typed.length > 0 && !hasOwn(providers, typed) ? { route: typed, staged: true } : undefined
   }
   const title = card.querySelector<HTMLElement>('[class*="editorTitle"], [class*="rowName"]')?.textContent?.trim()
-  if (title === undefined || title.length === 0) return undefined
+  if (!title) {
+    // DSH 0.3 hides the inner title on saved cards. Only consult this
+    // editor's row header; the name alone is the id when both are equal.
+    const header = card.closest('[class*="rowCard"]')?.querySelector(':scope > [class*="rowHead"]')
+    const id = header?.querySelector('[class*="editorRoute"]')?.textContent?.trim()
+      || header?.querySelector('[class*="rowName"]')?.textContent?.trim()
+    return id && hasOwn(providers, id) ? { route: id, staged: false } : undefined
+  }
   const byName = Object.entries(providers).find(([, profile]) => profile['displayName'] === title)
   if (byName !== undefined) return { route: byName[0], staged: false }
   // A provider that never set a display name resolves to its route key, and
@@ -1353,16 +1362,25 @@ export function reconcile(root: HTMLElement, deps: InjectorDeps, state: ScanStat
     // made the user's own save in that card fail with `settings/conflict`.
 
     const found: FoundModel[] = []
+    const folded: Pick<FoundModel, 'card' | 'modelId'>[] = []
     for (const aria of labels.capacity) {
       // The official disclosure buttons carry a numbered aria-label
       // ("Capacities 1", "容量 2", …), so match by prefix.
       const triggers = Array.from(root.querySelectorAll<HTMLButtonElement>('button[aria-label]'))
         .filter(button => (button.getAttribute('aria-label') ?? '').startsWith(aria))
       for (const trigger of triggers) {
-        const container = disclosureOf(trigger)
-        if (container === undefined) continue
         const card = cardOf(trigger)
         if (card === undefined) continue
+        // 0.3 unmounts the inputs and disclosure on collapse. Its summary
+        // still identifies a live draft, but is not an editor mount point.
+        if (trigger.getAttribute('aria-expanded') === 'false') {
+          const id = trigger.closest('[class*="modelEntry"]')
+            ?.querySelector('[class*="modelSummaryId"]:not([data-unnamed])')?.textContent?.trim()
+          if (id) folded.push({ card, modelId: id })
+          continue
+        }
+        const container = disclosureOf(trigger)
+        if (container === undefined) continue
         // The model id lives on the trigger's OWN row, not elsewhere in the
         // card: reading the card would return the first row's id for every
         // trigger once more than one model is present.
@@ -1388,7 +1406,7 @@ export function reconcile(root: HTMLElement, deps: InjectorDeps, state: ScanStat
     // exist yet are never touched here -- an open create card still owns those.
     if (state.pending.size > 0) {
       const onPage = new Map<string, Set<string>>()
-      for (const target of found) {
+      for (const target of [...found, ...folded]) {
         const resolved = routeOfCard(target.card, providers, labels)
         if (resolved === undefined) continue
         let ids = onPage.get(resolved.route)
@@ -1548,6 +1566,8 @@ export function reconcile(root: HTMLElement, deps: InjectorDeps, state: ScanStat
         return
       }
       if (hasEditor(target.container)) return
+      const held = state.queued.get(route)?.get(target.modelId)
+      if (held !== undefined) next.heldWrite = held
       const editor = deps.mount(target.container, next)
       state.mounted.set(target.container, { editor, props: next })
     })

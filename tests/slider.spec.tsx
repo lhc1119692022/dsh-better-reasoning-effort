@@ -7,6 +7,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ComposerSlider, effectiveEffortIndex, sliderLevels } from '../src/client/ComposerSlider.js'
 import type { ModelDirectoryLike, ModelDirectoryStateLike } from '../src/client/types.js'
@@ -76,9 +77,9 @@ async function mountIn(directory: ModelDirectoryLike): Promise<{ root: ReturnTyp
   const container = document.createElement('div')
   menu.appendChild(container)
   const root = createRoot(container)
-  root.render(createElement(ComposerSlider, { directory, t: (key: string) => key }))
-  // createRoot renders are scheduled; give the initial commit a tick.
-  await new Promise(resolve => setTimeout(resolve, 0))
+  // Match the menu's synchronous mount. A timer can race React 19's commit
+  // and the initial catalog load, which must finish before testing a gesture.
+  flushSync(() => root.render(createElement(ComposerSlider, { directory, t: (key: string) => key })))
   return { root, container, menu }
 }
 
@@ -334,8 +335,7 @@ describe('GPT Fast toggle beside the slider', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    root.render(createElement(ComposerSlider, { directory, t: (key: string) => key, ...(sessionId === undefined ? {} : { sessionId }) }))
-    await new Promise(resolve => setTimeout(resolve, 0))
+    flushSync(() => root.render(createElement(ComposerSlider, { directory, t: (key: string) => key, ...(sessionId === undefined ? {} : { sessionId }) })))
     return { root, container }
   }
   const gpt = {

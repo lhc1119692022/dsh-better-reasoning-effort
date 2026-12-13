@@ -847,6 +847,21 @@ describe('apply() default-guard', () => {
     expect(llm.streamed[0]).toMatchObject({ reasoningEffort: 'max' })
   })
 
+  it('forwards the cancellation signal and 0.3 configure callback through the guard', async () => {
+    const signal = new AbortController().signal
+    const configure = vi.fn((controls: object) => ({ ...controls, temperature: 0.25 }))
+    const prepareCall = vi.fn(async (config: object, _signal: AbortSignal, transform: typeof configure) => transform(config))
+    const llm = { ...fakeLlm().svc, prepareCall }
+    const { ctx } = fakeHost(fakeSettings(GUARD_PROVIDERS), { llm })
+    const { apply } = await import('../src/index.js')
+    apply(ctx, { autofill: false })
+    const route = { provider: 'suiyue', model: 'glm-5.3-flash' }
+    const result = await llm.prepareCall(route, signal, configure)
+    expect(prepareCall).toHaveBeenCalledWith({ ...route, reasoningEffort: 'max' }, signal, configure)
+    expect(configure).toHaveBeenCalledOnce()
+    expect(result).toEqual({ ...route, reasoningEffort: 'max', temperature: 0.25 })
+  })
+
   it('reads SettingsForms once until a document update invalidates the cache', async () => {
     const settings = fakeSettings(GUARD_PROVIDERS)
     const llm = fakeLlm()

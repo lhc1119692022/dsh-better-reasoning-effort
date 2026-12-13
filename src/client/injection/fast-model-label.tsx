@@ -1,13 +1,7 @@
 /** Non-interactive Fast marker in the official composer's model-label slot. */
 import { createElement, useCallback, useEffect, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import type { ModelCatalogModel, ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
-interface ModelLabelOwner {
-  provider: Pick<ModelProviderGroup, 'id' | 'name'>
-  model: ModelCatalogModel & { badge?: { tone: string; text: unknown } }
-  placement: 'trigger' | 'menu' | 'option'
-  selected: boolean
-}
+import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { isGptModel } from '../../fast-mode/bridge.js'
 import { PLUGIN_ID } from '../../constants.js'
 import { BOLT_PATH, requestFastState, ULTRA_SPEED_LINES } from '../FastButton.js'

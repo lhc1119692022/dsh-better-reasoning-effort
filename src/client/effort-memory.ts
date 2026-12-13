@@ -308,8 +308,7 @@ export function wireEffortMemory(directory: ModelDirectoryLike, deps?: EffortMem
     // off the snapshot this call started from, or another wrapped call ran.
     const fresh = directory.store.getSnapshot()
     const moved = (a: DirectoryCurrentLike | null, b: DirectoryCurrentLike | null): boolean =>
-      a === null || b === null
-      || a.provider !== b.provider || a.model !== b.model || a.reasoningEffort !== b.reasoningEffort
+      a?.provider !== b?.provider || a?.model !== b?.model || a?.reasoningEffort !== b?.reasoningEffort
     if (utterances !== myUtterance || moved(fresh.current, snapshot.current)) return undefined
     // The chain awaited: the gate is re-checked BEFORE speaking, or a slider
     // toggle landing inside the await window would make the plugin inject a
@@ -335,13 +334,9 @@ export function wireEffortMemory(directory: ModelDirectoryLike, deps?: EffortMem
     if (!sliderEnabled()) return
     const key = memoryKey(current.provider, current.model)
     if (attemptedRestores.has(key)) return
-    // A model with no advertised ladder cannot be spoken to at all: a
-    // deterministic miss — spend the attempt so the watcher does not
-    // re-resolve the same dead end on every store update.
-    if (effortIdsOf(snapshot, current.provider, current.model).length === 0) {
-      attemptedRestores.add(key)
-      return
-    }
+    // A session projection may precede the shared catalog. A missing ladder
+    // is not a failed restore: wait for a snapshot that advertises levels.
+    if (effortIdsOf(snapshot, current.provider, current.model).length === 0) return
     attemptedRestores.add(key)
     const utteranceAtAttempt = utterances
     // Directly through the ORIGINAL select: the watcher's own re-apply is a

@@ -176,6 +176,17 @@ describe('effort memory storage', () => {
 })
 
 describe('wireEffortMemory: model switches', () => {
+  it('submits the first choice when the session and catalog have no default', async () => {
+    const fake = fakeDirectory(stateWith(null))
+    const restore = wireEffortMemory(fake.directory, { configuredEffort: async () => 'high' })
+    try {
+      await fake.directory.select({ provider: 'moonshot', model: 'kimi-k3' })
+      expect(fake.submitted).toEqual([{ provider: 'moonshot', model: 'kimi-k3', reasoningEffort: 'high' }])
+    } finally {
+      restore()
+    }
+  })
+
   it('does not let a late explicit response overwrite a newer pick', async () => {
     // The host may resolve two selectModel calls out of order. The older
     // response must not move the per-session sighting back to its stale level.
@@ -399,6 +410,19 @@ describe('wireEffortMemory: model switches', () => {
 })
 
 describe('wireEffortMemory: restored projections', () => {
+  it('waits for the shared catalog before spending the restore attempt', async () => {
+    const ready = stateWith({ provider: 'moonshot', model: 'kimi-k3' }, { restore: true })
+    const fake = fakeDirectory({ ...ready, groups: [], status: 'loading', routable: null })
+    const restore = wireEffortMemory(fake.directory)
+    try {
+      expect(fake.attempts()).toBe(0)
+      fake.update(ready)
+      await vi.waitFor(() => expect(fake.submitted).toEqual([{ provider: 'moonshot', model: 'kimi-k3', reasoningEffort: 'max' }]))
+    } finally {
+      restore()
+    }
+  })
+
   it('re-applies the chain to a level-less projection resident at wire time', async () => {
     // A restored session's projection lands WITHOUT going through select;
     // no memory for kimi-k3, so the vendor default (max) applies.

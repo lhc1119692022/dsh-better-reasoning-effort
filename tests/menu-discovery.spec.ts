@@ -60,6 +60,16 @@ beforeEach(() => {
 })
 
 describe('findModelMenu', () => {
+  it('prefers the marked model menu over another linked composer dropdown', () => {
+    const card = document.createElement('div')
+    card.setAttribute('data-composer-card', '')
+    card.append(trigger('other'), trigger('models'))
+    const models = menu('models')
+    models.setAttribute('data-model-menu', '')
+    document.body.append(card, menu('other'), models)
+    expect(findModelMenu()).toBe(models)
+  })
+
   it('finds the portaled 0.1.5 menu via the trigger aria-controls link', () => {
     const card = document.createElement('div')
     card.setAttribute('data-composer-card', '')

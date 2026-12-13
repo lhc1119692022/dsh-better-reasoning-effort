@@ -242,6 +242,30 @@ describe('reconcile', () => {
     expect(secondProps.index).toBe(1)
   })
 
+  it.each([true, false])('reads a 0.3 saved route from its own row header (separate id: %s)', async separateId => {
+    const root = buildModelsDom()
+    root.querySelector('.editorTitle')!.remove()
+    root.querySelector('.rowHead')!.innerHTML = separateId
+      ? '<span class="rowName">Gateway</span><span class="editorRoute">aliyun</span>'
+      : '<span class="rowName">aliyun</span>'
+    root.querySelector('.rows')!.insertAdjacentHTML('afterbegin',
+      '<li class="rowCard"><div class="rowHead"><span class="editorRoute">other</span></div></li>')
+    const deps = makeDeps()
+    const state = createScanState()
+    await settle(() => reconcile(root, deps, state), state)
+    expect(vi.mocked(deps.mount).mock.calls.map(([, props]) => props.route)).toEqual(['aliyun', 'aliyun'])
+  })
+
+  it('does not match a different provider by display name when a row declares an unknown id', async () => {
+    const root = buildModelsDom()
+    root.querySelector('.editorTitle')!.remove()
+    root.querySelector('.rowHead')!.insertAdjacentHTML('beforeend', '<span class="editorRoute">other</span>')
+    const deps = makeDeps()
+    const state = createScanState()
+    await settle(() => reconcile(root, deps, state), state)
+    expect(deps.mount).not.toHaveBeenCalled()
+  })
+
   it('sniffs the official input-types capability per row from the disclosure DOM', async () => {
     // 0.1.6-alpha.2 renders its own ModelInputTypes control inside the
     // expanded disclosure. The plugin reads that DOM fact as the CAPABILITY
@@ -1031,6 +1055,28 @@ describe('unsaved model rows on a saved route (the model-not-found flow)', () =>
 })
 
 describe('ghosted staging recycling', () => {
+  it('retains pending edits for a folded 0.3 model row until its summary disappears', async () => {
+    const root = buildModelsDom()
+    const state = createScanState()
+    const deps = makeDeps()
+    root.querySelector('.modelCatalog')!.insertAdjacentHTML('beforeend', `
+      <div class="modelEntry"><div class="modelRow">
+        <span class="modelSummaryId">qwen-new</span>
+        <button aria-expanded="false" aria-label="Capacities 3"></button>
+      </div></div>`)
+    stageEffortsInto(state, 'aliyun', 'qwen-new', { low: 'low' })
+    const scan = () => settle(() => reconcile(root, deps, state), state)
+    await scan()
+    await scan()
+    expect(state.pending.get('aliyun')?.has('qwen-new')).toBe(true)
+    expect(deps.mount).toHaveBeenCalledTimes(2)
+    root.querySelector('.modelSummaryId')!.setAttribute('data-unnamed', 'true')
+    await scan()
+    await scan()
+    expect(state.pending.has('aliyun')).toBe(false)
+    expect(deps.mutate).not.toHaveBeenCalled()
+  })
+
   it('withdraws staging whose saved-route row disappeared for two consecutive scans', async () => {
     const deps = makeDeps()
     const state = createScanState()

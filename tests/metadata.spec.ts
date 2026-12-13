@@ -13,6 +13,7 @@
  */
 
 import { readFileSync, statSync } from 'node:fs'
+import { satisfies } from 'semver'
 import { describe, expect, it } from 'vitest'
 
 const root = new URL('../', import.meta.url)
@@ -22,10 +23,32 @@ const read = (path: string): string => readFileSync(new URL(path, root), 'utf8')
 const ICON_BYTE_LIMIT = 256 * 1024
 
 const manifest = JSON.parse(read('package.json')) as {
+  engines: { dsh: string }
+  peerDependencies: Record<string, string>
   icon?: string
   exports?: Record<string, unknown>
   files?: readonly string[]
 }
+
+describe('DSH compatibility', () => {
+  // app-boot tests prereleases too. In particular, ^0.2.x stops before 0.3.0-rc.1.
+  const accepts = (version: string) => satisfies(version, manifest.engines.dsh, { includePrerelease: true })
+
+  it.each(['0.1.5-alpha.1', '0.1.7-rc.1', '0.2.0-rc.1', '0.2.2-rc.3', '0.3.0-rc.1',
+    '0.3.0-rc.2', '0.3.0', '0.3.1-alpha.1', '0.4.0-rc.1', '0.4.0'])('admits %s', version => {
+    expect(accepts(version)).toBe(true)
+  })
+
+  it.each(['0.1.4', '0.3.0-alpha.1', '1.0.0-rc.1', '1.0.0'])('does not claim %s', version => {
+    expect(accepts(version)).toBe(false)
+  })
+
+  it('keeps the legacy peer checks in sync with the engine range', () => {
+    for (const [name, range] of Object.entries(manifest.peerDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) expect(range, name).toBe(manifest.engines.dsh)
+    }
+  })
+})
 
 describe('plugin display metadata', () => {
   it('declares an icon the published manifest also carries', () => {

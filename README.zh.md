@@ -12,11 +12,13 @@
 @lhc1119692022/dsh-better-reasoning-effort
 ```
 
-需要固定版本时写成 `@lhc1119692022/dsh-better-reasoning-effort@0.6.1`。插件从 npm 官方源安装。
+插件从 npm 官方源安装。使用 DSH **0.3.0-rc.1** 时，请选择插件 **0.6.2** 或更新版本；若 npm 尚未提供该版本，可按下方说明安装本地构建。
+
+0.6.2 保留原有的 DSH 0.1、0.2 版本范围，并从 `0.3.0-rc.1` 起放行后续 0.x 正式版及预发布版。1.0 及其预发布版需要重新核验。通过版本检查不代表未来版本的界面和接口一定兼容。
 
 ### 从源码构建
 
-当前仓库为 [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort)。使用 Node.js 24 和 npm 构建本地插件：
+当前仓库为 [lhc1119692022/dsh-better-reasoning-effort](https://github.com/lhc1119692022/dsh-better-reasoning-effort)。建议使用 Node.js 24.22.3 或更高的 24.x 版本和 npm 构建本地插件：
 
 ```sh
 git clone https://github.com/lhc1119692022/dsh-better-reasoning-effort.git

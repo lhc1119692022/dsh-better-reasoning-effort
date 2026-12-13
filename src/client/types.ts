@@ -1,7 +1,7 @@
 /**
  * Wire-surface types the browser half consumes: the settings Remote faces and
- * the pure seam the effort editor needs. The compilation baseline is the
- * 0.1.7-alpha.1 kernel line; runtime probes retain the 0.1.5/0.1.6 settings
+ * the pure seam the effort editor needs. The compilation baseline is DSH
+ * 0.3.0-rc.1; runtime probes retain the 0.1.5/0.1.6 settings
  * scope and the older-kernel compat downgrade as fallbacks:
  * the browser talks to the generated Typert
  * `ctx.remote.settings` stub — `describe()` takes no argument, `mutate` takes
@@ -9,23 +9,15 @@
  * `{ok, value | error}` with refusals coded `settings/conflict` /
  * `settings/rejected` / `gateway/*`.
  *
- * The vocabulary views come from the official re-exports (`SettingsNamespaceView`
- * / `SettingsPathOpView` / `SettingsDescribeValue`; the model-directory types
- * from `@deepseek-ai/dsh-api-session-controller/types`), so a kernel change to
- * those shapes shows up at typecheck rather than at runtime. The answer
- * envelope is declared structurally — the official `RemoteResult` folds the
- * typert-wide `RemoteErrorDetailsMap` merges, whose consumer-side declarations
- * live in the settings-controller package; pinning that package here would
- * widen the plugin's type graph for one refusal shape.
+ * Catalog metadata belongs to the settings controller; the current selection
+ * still belongs to the session controller. Import both as types only so these
+ * build-time package boundaries do not constrain older browser runtimes.
  *
  * @module dsh-better-reasoning-effort/types
  */
 
-import type {
-  ModelProviderGroup,
-  ModelReasoning,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelProviderGroup, ModelReasoning } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: the per-session model directory service the composer slider
 // reads; the runtime instance is obtained through `ctx.get('modelDirectories')`,
