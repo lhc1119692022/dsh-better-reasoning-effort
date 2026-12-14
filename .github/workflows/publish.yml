@@ -155,7 +155,7 @@ jobs:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Publish via npm trusted publishing or verify an existing version
+      - name: Publish missing version via npm trusted publishing
         env:
           DIGEST: ${{ needs.package.outputs.digest }}
         run: |
@@ -169,9 +169,17 @@ jobs:
           status=$(curl -sS --retry 3 -o version.json -w '%{http_code}' "$url")
           case "$status" in
             200) echo 'Already published; checking integrity' ;;
-            404) npm publish "./$file" --registry="$REGISTRY" --access public --tag latest --provenance --ignore-scripts
-                 curl -fsS --retry 5 --retry-all-errors -o version.json "$url" ;;
+            404) npm publish "./$file" --registry="$REGISTRY" --access public --tag latest --provenance --ignore-scripts ;;
             *) echo "Unexpected registry status: $status"; exit 1 ;;
           esac
+      - name: Wait for registry processing and verify the npm archive
+        run: |
+          set -euo pipefail
+          file="dist/lhc1119692022-dsh-better-reasoning-effort-${TAG#v}.tgz"
+          url="$REGISTRY/${PACKAGE/\//%2f}/${TAG#v}"
+          # npm can accept a release several minutes before it becomes readable.
+          # Retry only the read, never the upload.
+          curl -fsS --max-time 15 --retry 30 --retry-delay 10 --retry-max-time 300 \
+            --retry-all-errors -H 'Cache-Control: no-cache' -o version.json "$url"
           integrity=$(node -p "require('./version.json').dist.integrity")
           [[ "$integrity" == "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" ]] || { echo 'npm archive differs from GitHub'; exit 1; }
