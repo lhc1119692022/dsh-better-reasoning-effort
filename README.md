@@ -34,6 +34,8 @@ The install step builds the plugin via its `prepare` script. In the DSH profile 
 2. Choose **Auto-adapt** for suggestions from the [model reference](docs/supported-models.md), then review them against your gateway. Press the provider card’s **Save** to apply edits; **Cancel** discards them.
 3. Open the model menu in the composer to adjust the effort for the current conversation. Before you pick a level, an unspecified slot defaults to **Medium** (when the model supports it). Provider request headers are edited on the provider card; their values can be stored in plain text even when masked in the UI.
 
+Starting in 0.6.3, the model name and effort share one line below the slider. On DSH 0.3.0-rc.1, click the **Agent teamwork** row in the root conversation’s model menu to toggle it directly. DSH still asks for confirmation before disabling teamwork after a model request.
+
 ## GPT speed modes
 
 On supported GPT `openai-responses` routes, each click advances one step. The choice applies to subsequent conversation requests in this session only.

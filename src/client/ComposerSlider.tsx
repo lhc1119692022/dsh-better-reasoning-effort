@@ -501,6 +501,18 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
   // the commit settles the preview rests on the store's value again.
   const modelLabel = model?.name ?? (current === null ? t('triggerFallback') : current.model)
   const effortLabel = levels[Math.max(0, Math.min(levels.length - 1, Math.round(preview)))]?.name ?? t('effortDefault')
+  const modelRow = createElement('button', {
+    type: 'button',
+    role: 'menuitem',
+    className: 'bre-model-row',
+    title: `${modelLabel} · ${effortLabel}`,
+    disabled: busy,
+    onClick: props.pickModel,
+  },
+    createElement('span', { className: 'bre-model-row-name' }, modelLabel),
+    createElement('span', { className: 'bre-model-row-effort' }, effortLabel),
+    createElement('span', { className: 'bre-row-chevron', 'aria-hidden': true }, '›'),
+  )
 
   if (!available) {
     return createElement('div', { className: 'bre-slider-body' },
@@ -508,17 +520,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
         createElement('span', { className: 'bre-slider-hint' }, t('sliderNoLevels')),
       ),
       createElement('div', { className: 'bre-menu-separator', 'aria-hidden': true }),
-      createElement('button', {
-        type: 'button',
-        role: 'menuitem',
-        className: 'bre-model-row',
-        disabled: busy,
-        onClick: () => { props.pickModel?.() },
-      },
-        createElement('span', { className: 'bre-model-row-name' }, modelLabel),
-        createElement('span', { className: 'bre-model-row-effort' }, effortLabel),
-        createElement('span', { className: 'bre-row-chevron', 'aria-hidden': true }, '›'),
-      ),
+      modelRow,
       error === null
         ? null
         : createElement('div', { className: 'bre-model-error', role: 'status' }, error),
@@ -613,17 +615,7 @@ export function ComposerSlider(props: ComposerSliderProps): ReactNode {
       ),
     ),
     createElement('div', { className: 'bre-menu-separator', 'aria-hidden': true }),
-    createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'bre-model-row',
-      disabled: busy,
-      onClick: () => { props.pickModel?.() },
-    },
-      createElement('span', { className: 'bre-model-row-name' }, modelLabel),
-      createElement('span', { className: 'bre-model-row-effort' }, effortLabel),
-      createElement('span', { className: 'bre-row-chevron', 'aria-hidden': true }, '›'),
-    ),
+    modelRow,
     error === null
       ? null
       : createElement('div', { className: 'bre-model-error', role: 'status' }, error),

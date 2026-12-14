@@ -9,6 +9,7 @@
  *   models-page.ts          the Models-page DOM injection (observer + editors)
  *   models-page-editor.ts   the editor injector behind it (anchors, staging, flush)
  *   composer-menu.ts        the composer slider
+ *   team-switch.tsx         the inline Team control in the root menu
  *   session-directory.ts    the per-session directory + effort-memory wiretaps
  *   configured-efforts.ts   the settings document's per-model `defaultEffort` cache
  *   slider-toggle-slot.ts   the Models-page footer toggle
@@ -61,6 +62,7 @@ import { registerFastModelLabel } from './injection/fast-model-label.js'
 import { modelMenuOf } from './injection/model-menu.js'
 import { registerProviderCardSlot } from './injection/provider-card-slot.js'
 import { registerSliderToggleSlot } from './injection/slider-toggle-slot.js'
+import { registerTeamSwitch } from './injection/team-switch.js'
 
 /** Stable plugin id, matching the cordis.patch.yml row and the bundle id. */
 export const name = PLUGIN_ID
@@ -124,6 +126,7 @@ export function apply(ctx: ClientContext): void {
   // our components take a string-keyed face, so the bound translator narrows.
   const t = ctx.locale.bind(STORE_NS) as Translate
   ctx.effect(() => registerFastModelLabel(ctx, t), 'dsh-better-reasoning-effort: Fast model label')
+  ctx.effect(() => registerTeamSwitch(ctx), 'dsh-better-reasoning-effort: inline Team switch')
 
   // The locale service is also its own LocaleFace (getSnapshot/subscribe).
   // Without those two members a language switch cannot reach copy

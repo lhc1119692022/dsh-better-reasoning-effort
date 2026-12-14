@@ -103,10 +103,26 @@ describe('the replica across the official panes', () => {
       await waitFor(() => menu.querySelector('[data-bre-slider="1"]') !== null)
       const wrapper = menu.querySelector<HTMLElement>('[data-bre-slider="1"]')!
       expect(menu.firstChild).toBe(wrapper)
-      // The hosted menu takes the upstream .re-model-menu width.
+      // Only the root takes the slider's preferred width.
       expect(menu.classList.contains('bre-model-menu-host')).toBe(true)
       expect(rootCells(menu)).toHaveLength(2)
       for (const cell of rootCells(menu)) expect(cell.style.display).toBe('none')
+    })
+  })
+
+  it('keeps the model and effort in one row with a viewport-limited root width', async () => {
+    await withAppliedMenu('root', async menu => {
+      menu.setAttribute('data-model-menu', '')
+      await waitFor(() => menu.querySelector('.bre-model-row') !== null)
+      const row = menu.querySelector<HTMLButtonElement>('.bre-model-row')!
+      expect(getComputedStyle(menu).width).toBe('320px')
+      expect(getComputedStyle(menu).maxWidth).toBe('calc(100vw - 24px)')
+      expect(row.title).toBe('Qwen Max · Medium')
+      expect(getComputedStyle(row).gridTemplateColumns).toContain('minmax(0, 1fr)')
+      for (const label of row.querySelectorAll('.bre-model-row-name, .bre-model-row-effort')) {
+        expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
+        expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+      }
     })
   })
 
@@ -121,11 +137,13 @@ describe('the replica across the official panes', () => {
       replacePane(menu, 'model')
       await waitFor(() => wrapper.style.display === 'none')
       expect(menu.getAttribute('role')).toBe('group')
+      expect(menu.classList.contains('bre-model-menu-host')).toBe(false)
       expect(wrapper.parentElement).toBe(menu)
 
       replacePane(menu, 'root')
       await waitFor(() => wrapper.style.display === '')
       expect(menu.firstChild).toBe(wrapper)
+      expect(menu.classList.contains('bre-model-menu-host')).toBe(true)
       for (const cell of rootCells(menu)) expect(cell.style.display).toBe('none')
     })
   })

@@ -219,19 +219,17 @@ export const STYLES = `
    prefixed bre- (the upstream's re- prefix would clash while both plugins
    are installed); every color/size/animation value stays upstream's. */
 .bre-slider-body {
-  /* upstream .re-model-menu content column (slider area + separator + row).
-     The official menu shell carries padding: 4px (ModelSelect.module.css) while
-     upstream's own menu has none — pull the replica flush to the box so the
-     row hover spans full width and the bottom row sits at the radius. */
+  /* Extend the slider and divider to the menu edges but leave room below
+     the model row for the host's additional options. */
   overflow: hidden;
-  container-type: inline-size;
-  margin: -4px;
+  margin: -4px -4px 0;
 }
-/* The official menu is content-sized; while the replicated popover body is
-   live, its box takes the upstream .re-model-menu width. The class is added
-   by the mount and removed when the slider is switched off. */
-.bre-model-menu-host {
-  width: min(312px, calc(100vw - 32px));
+/* Outrank the 0.3 root's single-class 240px rule regardless of stylesheet
+   order. Keep the host's 12px viewport insets on small screens. */
+.bre-model-menu-host[role="menu"] {
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 24px);
   min-width: 0;
 }
 .bre-slider-advanced {
@@ -501,33 +499,50 @@ body:not([data-ds-dark-theme]) .bre-effort.is-dragging .bre-effort-knob {
   height: 1px;
   background: var(--dsw-alias-stroke-secondary, rgba(121,126,145,.16));
 }
-/* upstream .re-model-row: name · current effort › (click → official model list) */
-.bre-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+/* The two rows share hit areas and insets, including the host's 4px padding. */
+.bre-model-row, .bre-team-row {
   align-items: center;
   gap: 8px;
-  min-height: 45px;
-  padding: 0 14px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 10px;
   width: 100%;
   border: 0;
+  border-radius: 8px;
   color: inherit;
   background: transparent;
   font: inherit;
-  text-align: left;
+  font-size: 13px;
+  text-align: start;
   cursor: pointer;
 }
-.bre-model-row:hover { background: var(--dsw-alias-fill-tertiary, rgba(120,125,140,.09)); }
-.bre-model-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.bre-model-row-effort { color: var(--dsw-static-deepseek-500, #4d70ff); font-size: 12px; }
-.bre-row-chevron { font-size: 20px; line-height: 1; opacity: .42; }
-@container (max-width: 280px) {
-  .bre-model-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 6px; }
-  .bre-model-row-name, .bre-model-row-effort { grid-column: 1; }
-  .bre-model-row-effort { grid-row: 2; overflow-wrap: anywhere; }
-  .bre-row-chevron { grid-column: 2; grid-row: 1 / 3; }
+.bre-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) auto;
+  margin-inline: 4px;
+  width: calc(100% - 8px);
 }
+.bre-team-row { display: flex; justify-content: space-between; }
+.bre-team-row .bre-slider-setting-switch { flex: none; pointer-events: none; cursor: inherit; }
+.bre-team-row:disabled, .bre-team-row[aria-disabled="true"] { opacity: .55; cursor: default; }
+.bre-team-row[aria-busy="true"] { cursor: progress; }
+.bre-model-row:enabled:hover, .bre-team-row:enabled:not([aria-disabled="true"]):hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-border-l1));
+}
+.bre-model-row:focus-visible, .bre-team-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+.bre-model-row-name, .bre-model-row-effort {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bre-model-row-effort { color: var(--dsw-alias-brand-primary, var(--dsw-static-deepseek-500)); font-size: 12px; }
+.bre-row-chevron { font-size: 20px; line-height: 1; opacity: .42; }
 @media (prefers-reduced-motion: reduce) {
+  .bre-team-row .bre-slider-setting-switch, .bre-team-row .bre-slider-setting-switch-knob { transition: none; }
   .bre-effort-slider[data-top] .bre-effort-track { animation: none; }
   .bre-effort-knob,
   .bre-effort-flare,

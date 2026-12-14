@@ -162,8 +162,9 @@ export function createComposerMenu(deps: ComposerMenuDeps): ComposerMenuInjectio
       hostedMenu = menu
       hostClassWasPresent = menu.classList.contains('bre-model-menu-host')
     }
-    // The replicated popover body takes the upstream .re-model-menu box.
-    menu.classList.add('bre-model-menu-host')
+    // Only size our root. Model search, effort lists and extension panes
+    // keep the host's own sizing, even when they reuse the same surface.
+    menu.classList.toggle('bre-model-menu-host', !drillIn || hostClassWasPresent)
     // Popover replication rules, mirroring upstream's pane behaviour:
     //  - ROOT pane: our body (slider + separator + model row) IS the content;
     //    the official menu's root cells (role=menuitem direct children —
