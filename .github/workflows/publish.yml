@@ -1,28 +1,177 @@
-# Publishes the package to npm with provenance from a v* tag or a manual run.
-# The npm package must already exist and list this repository/workflow as a
-# trusted publisher; no long-lived npm token is stored in GitHub.
+# npm trusted publisher: lhc1119692022/dsh-better-reasoning-effort,
+# workflow publish.yml, environment npm-publish. No stored npm token.
 name: publish
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z) to verify or publish from master
+        required: true
+        type: string
+      existing_sha256:
+        description: Optional SHA-256 of an already tested GitHub release asset to reuse
+        type: string
+      publish:
+        description: Publish after verification (unchecked runs checks only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  PACKAGE: '@lhc1119692022/dsh-better-reasoning-effort'
+  REGISTRY: https://registry.npmjs.org
 
 jobs:
-  publish:
+  package:
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Validate release request
+        env:
+          EXPECTED: ${{ inputs.existing_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_REF" == refs/heads/master ]] || { echo 'Run manual releases from master'; exit 1; }
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Expected vX.Y.Z'; exit 1; }
+          [[ -z "$EXPECTED" || "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid SHA-256'; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
+      - name: Match tag, manifest and lockfile
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const lock = require('./package-lock.json')
+          for (const manifest of [require('./package.json'), lock, lock.packages['']]) {
+            assert.equal(manifest.name, process.env.PACKAGE)
+            assert.equal(`v${manifest.version}`, process.env.TAG)
+          }
+          NODE
+      - run: npm ci --no-audit --no-fund # prepare runs the build
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
-      - run: npm publish --access public --provenance
+      - name: Pack once without rebuilding
+        if: ${{ !inputs.existing_sha256 }}
+        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - name: Recover the verified archive of an existing release
+        if: ${{ inputs.existing_sha256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.existing_sha256 }}
+        run: |
+          file="lhc1119692022-dsh-better-reasoning-effort-${TAG#v}.tgz"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file" --dir "$RUNNER_TEMP"
+          echo "$EXPECTED  $RUNNER_TEMP/$file" | sha256sum -c -
+      - name: Verify packed entry points, assets and version
+        id: pack
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/lhc1119692022-dsh-better-reasoning-effort-${TAG#v}.tgz"
+          unpacked=$(mktemp -d "$GITHUB_WORKSPACE/.verify-XXXXXXXX")
+          tar -xzf "$file" -C "$unpacked"
+          cd "$unpacked/package"
+          node --check lib/client.js
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { readFileSync, statSync } from 'node:fs'
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+          assert.equal(pkg.name, process.env.PACKAGE)
+          assert.equal(`v${pkg.version}`, process.env.TAG)
+          for (const file of [pkg.dsh.bundle.patch, pkg.icon, pkg.types, 'locale/en.json', 'locale/zh.json']) {
+            assert.ok(statSync(file).size > 0, file)
+          }
+          const client = readFileSync(pkg.exports['./client'].default, 'utf8')
+          assert.ok(client.startsWith('window.__ModuleLoader__.load({') && client.includes(JSON.stringify(pkg.name)))
+          const host = await import(pkg.exports['.'].default)
+          assert.equal(typeof host.apply, 'function')
+          assert.equal(host.name, 'dsh-better-reasoning-effort')
+          NODE
+          echo "digest=$(sha256sum "$file" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-package
+          path: ${{ runner.temp }}/lhc1119692022-dsh-better-reasoning-effort-*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  github-release:
+    needs: package
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-package
+          path: dist
+      - name: Publish the verified archive without replacing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          set -euo pipefail
+          file="lhc1119692022-dsh-better-reasoning-effort-${TAG#v}.tgz"
+          echo "$DIGEST  dist/$file" | sha256sum -c -
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release create "$TAG" "dist/$file" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+          fi
+          remote=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$file\") | .digest")
+          [[ "$remote" == "sha256:$DIGEST" ]] || { echo 'Missing or different GitHub asset; refusing to publish'; exit 1; }
+
+  npm:
+    needs: [package, github-release]
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: npm-better-reasoning-effort
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-package
+          path: dist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish via npm trusted publishing or verify an existing version
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          set -euo pipefail
+          file="dist/lhc1119692022-dsh-better-reasoning-effort-${TAG#v}.tgz"
+          echo "$DIGEST  $file" | sha256sum -c -
+          # Node 24 ships a trusted-publishing capable CLI. Do not execute
+          # third-party packages in the job holding the OIDC permission.
+          printf '%s\n' 11.5.1 "$(npm --version)" | sort -V -C
+          url="$REGISTRY/${PACKAGE/\//%2f}/${TAG#v}"
+          status=$(curl -sS --retry 3 -o version.json -w '%{http_code}' "$url")
+          case "$status" in
+            200) echo 'Already published; checking integrity' ;;
+            404) npm publish "./$file" --registry="$REGISTRY" --access public --tag latest --provenance --ignore-scripts
+                 curl -fsS --retry 5 --retry-all-errors -o version.json "$url" ;;
+            *) echo "Unexpected registry status: $status"; exit 1 ;;
+          esac
+          integrity=$(node -p "require('./version.json').dist.integrity")
+          [[ "$integrity" == "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" ]] || { echo 'npm archive differs from GitHub'; exit 1; }
