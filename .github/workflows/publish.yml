@@ -179,7 +179,7 @@ jobs:
           url="$REGISTRY/${PACKAGE/\//%2f}/${TAG#v}"
           # npm can accept a release several minutes before it becomes readable.
           # Retry only the read, never the upload.
-          curl -fsS --max-time 15 --retry 30 --retry-delay 10 --retry-max-time 300 \
+          curl -fsS --max-time 15 --retry 60 --retry-delay 10 --retry-max-time 600 \
             --retry-all-errors -H 'Cache-Control: no-cache' -o version.json "$url"
           integrity=$(node -p "require('./version.json').dist.integrity")
           [[ "$integrity" == "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" ]] || { echo 'npm archive differs from GitHub'; exit 1; }
